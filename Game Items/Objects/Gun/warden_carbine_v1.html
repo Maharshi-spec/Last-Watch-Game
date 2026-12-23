@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Warden Carbine — 3D Asset Viewer</title>
+<style>
+  :root {
+    --ink: #1b1918;
+    --wood: #7A5230;
+    --steel: #2B2D30;
+    --stripe: #C83E2B;
+    --flare: #FF8C2E;
+    --bullet: #F5C724;
+    --bullet-bright: #FFE033;
+    --ui-bg: rgba(255, 255, 255, 0.92);
+    --ui-border: rgba(27, 25, 24, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #ffffff;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+
+  /* Minimal technical asset-sheet header (top-left) */
+  header {
+    position: fixed;
+    left: 16px;
+    top: 14px;
+    pointer-events: none;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    padding: 11px 15px;
+    border-radius: 10px;
+    border: 1px solid var(--ui-border);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    min-width: 240px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 25px;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    border-bottom: 3px solid var(--flare);
+    padding-bottom: 4px;
+    display: inline-block;
+  }
+  .specs {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.48;
+    color: #3a3634;
+    font-variant-numeric: tabular-nums;
+  }
+  .specs strong { color: var(--ink); font-weight: 700; }
+
+  /* Live Ammo Readout Badge */
+  .ammo-box {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(27, 25, 24, 0.10);
+  }
+  .ammo-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .ammo-label { color: #5b5552; }
+  .ammo-count {
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .ammo-count .spare {
+    font-size: 12px;
+    font-weight: 600;
+    color: #6b6561;
+  }
+
+  /* 8 Yellow Bullet Pips */
+  .pips {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .pip {
+    width: 10px;
+    height: 16px;
+    border-radius: 5px 5px 2px 2px;
+    background: linear-gradient(to bottom, var(--bullet-bright) 0%, var(--bullet) 45%, #d6a218 100%);
+    border: 1px solid rgba(27, 25, 24, 0.55);
+    transition: opacity 0.16s ease, transform 0.16s ease, background 0.16s ease;
+  }
+  .pip.empty {
+    background: #ece9e5;
+    border-color: rgba(27, 25, 24, 0.18);
+    transform: scaleY(0.75);
+    opacity: 0.55;
+  }
+
+  /* Slim Reload Progress Bar */
+  .reload-wrap {
+    margin-top: 7px;
+    display: none;
+  }
+  .reload-wrap.active { display: block; }
+  .reload-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--stripe);
+    margin-bottom: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+  .reload-track {
+    width: 100%;
+    height: 5px;
+    background: #e7e3de;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .reload-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--flare), var(--bullet-bright));
+    border-radius: 999px;
+    transition: width 0.04s linear;
+  }
+
+  /* Subtle status hint toast */
+  #hint {
+    position: fixed;
+    left: 50%;
+    bottom: 66px;
+    transform: translateX(-50%) translateY(6px);
+    background: rgba(27, 25, 24, 0.88);
+    color: #fff;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 12;
+  }
+  #hint.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Bottom <nav> with ONLY 3 buttons */
+  nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 10px 12px 14px;
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    z-index: 11;
+    pointer-events: none;
+  }
+  nav button {
+    pointer-events: auto;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 9px 20px;
+    border: 1.5px solid #c5bfba;
+    border-radius: 8px;
+    background: var(--ui-bg);
+    color: var(--ink);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.07);
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+  }
+  nav button:hover {
+    background: #ffffff;
+    border-color: #8f8882;
+    transform: translateY(-1px);
+  }
+  nav button:active { transform: translateY(0); }
+  nav button.fire-btn {
+    background: var(--stripe);
+    border-color: var(--stripe);
+    color: #ffffff;
+  }
+  nav button.fire-btn:hover {
+    background: #db4833;
+    border-color: #db4833;
+  }
+  nav button.on {
+    background: var(--flare);
+    border-color: #e0761c;
+    color: var(--ink);
+  }
+  nav button.pulse {
+    animation: reloadPulse 0.55s ease-in-out 2;
+  }
+  @keyframes reloadPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 140, 46, 0.0); border-color: #c5bfba; }
+    50% { box-shadow: 0 0 0 6px rgba(255, 140, 46, 0.45); border-color: var(--flare); }
+  }
+
+  @media (max-width: 560px) {
+    header { left: 10px; top: 10px; padding: 9px 11px; min-width: 210px; }
+    h1 { font-size: 20px; }
+    nav button { padding: 8px 14px; font-size: 13px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Warden Carbine</h1>
+  <div class="specs">
+    <div><strong>1.0 m</strong> long &middot; <strong id="tri-count">...</strong> / 400 tris</div>
+    <div>Damage 20 &middot; 1 shot/s &middot; Reload 2.5 s &middot; Range 60 m</div>
+  </div>
+  <div class="ammo-box">
+    <div class="ammo-row">
+      <span class="ammo-label">AMMO</span>
+      <span class="ammo-count"><span id="mag-val">8</span> <span class="spare">/ <span id="spare-val">40</span></span></span>
+    </div>
+    <div class="pips" id="pips"></div>
+    <div class="reload-wrap" id="reload-wrap">
+      <div class="reload-meta">
+        <span>RELOADING</span>
+        <span id="reload-time">2.5s</span>
+      </div>
+      <div class="reload-track"><div class="reload-fill" id="reload-fill"></div></div>
+    </div>
+  </div>
+</header>
+
+<div id="hint"></div>
+
+<nav>
+  <button id="btn-fire" class="fire-btn">Fire</button>
+  <button id="btn-reload">Reload</button>
+  <button id="btn-person">On Person</button>
+</nav>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================================
+// 1. RENDERER, PURE WHITE STUDIO SCENE & LIGHTING
+// ============================================================================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#ffffff');
+
+const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 160);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.45;
+controls.maxDistance = 12.0;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+// Crisp studio lighting: Hemisphere + Key Directional + Subtle Rim Fill
+const hemi = new THREE.HemisphereLight('#ffffff', '#8c8680', 1.65);
+const keyLight = new THREE.DirectionalLight('#fffaf2', 1.95);
+keyLight.position.set(2.5, 4.8, 3.6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+Object.assign(keyLight.shadow.camera, { left: -2.2, right: 2.2, top: 2.6, bottom: -2.2, near: 0.5, far: 16 });
+keyLight.shadow.bias = -0.0004;
+
+const rimLight = new THREE.DirectionalLight('#e8f1ff', 0.65);
+rimLight.position.set(-3.0, 2.2, -3.0);
+scene.add(hemi, keyLight, rimLight);
+
+// Subtle shadow-catching ground plane at y = 0
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.ShadowMaterial({ opacity: 0.16 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ============================================================================
+// 2. FLAT-SHADED MATERIALS & OUTLINE HELPERS
+// ============================================================================
+const flat = (hex, opts = {}) => new THREE.MeshStandardMaterial({
+  color: hex,
+  flatShading: true,
+  roughness: opts.roughness ?? 0.84,
+  metalness: opts.metalness ?? 0.06,
+  side: opts.double ? THREE.DoubleSide : THREE.FrontSide
+});
+
+const MAT = {
+  wood: flat('#7A5230', { roughness: 0.86 }),
+  steel: flat('#2B2D30', { roughness: 0.58, metalness: 0.28 }),
+  boltSteel: flat('#3B3E42', { roughness: 0.50, metalness: 0.34 }),
+  breechDark: flat('#18191B', { roughness: 0.95 }),
+  boreDark: flat('#151517', { roughness: 0.95 }),
+  stripe: flat('#C83E2B', { roughness: 0.78 }),
+  flare: flat('#FF8C2E', { roughness: 0.65 }),
+  strap: flat('#4A3728', { roughness: 0.90, double: true }),
+  brass: flat('#F5C724', { roughness: 0.36, metalness: 0.45 }),
+  bulletTip: new THREE.MeshStandardMaterial({
+    color: '#FFE033',
+    emissive: '#F5C724',
+    emissiveIntensity: 0.35,
+    flatShading: true,
+    roughness: 0.30
+  }),
+  muzzleFlash: new THREE.MeshBasicMaterial({
+    color: '#FFE033',
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide
+  }),
+  tracer: new THREE.MeshBasicMaterial({
+    color: '#FFE033',
+    transparent: true,
+    opacity: 0.85
+  }),
+  // On Person (1.80 m Warden Figure)
+  jacket: flat('#47524A', { roughness: 0.88 }),
+  pants: flat('#393E46', { roughness: 0.90 }),
+  boots: flat('#2B2D30', { roughness: 0.85 }),
+  skin: flat('#D9B295', { roughness: 0.86 }),
+  vest: flat('#363A37', { roughness: 0.88 }),
+  hair: flat('#2E2622', { roughness: 0.92 })
+};
+
+const outlineShellMat = new THREE.MeshBasicMaterial({
+  color: '#1b1918',
+  side: THREE.BackSide
+});
+const creaseLineMat = new THREE.LineBasicMaterial({
+  color: '#1b1918',
+  transparent: true,
+  opacity: 0.72
+});
+
+function countGeoTris(geo) {
+  return geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+}
+
+/**
+ * Adds a faceted mesh with a clean BackSide silhouette shell (~0.0045 m)
+ * and subtle EdgesGeometry crease lines so the silhouette reads crisply.
+ */
+function addMesh(geo, mat, parent, opts = {}) {
+  const mesh = new THREE.Mesh(geo, mat);
+  if (opts.pos) mesh.position.set(...opts.pos);
+  if (opts.rot) mesh.rotation.set(...opts.rot);
+  if (opts.scale) mesh.scale.set(...opts.scale);
+  mesh.castShadow = opts.castShadow ?? true;
+  mesh.receiveShadow = opts.receiveShadow ?? true;
+  parent.add(mesh);
+
+  if (opts.countAsGun) {
+    mesh.userData.isGunCore = true;
+  }
+
+  if (opts.outline !== false) {
+    // BackSide silhouette shell (pushed slightly along normals or scaled cleanly)
+    const shellThick = opts.shell ?? 0.0045;
+    if (shellThick > 0 && !mat.side) {
+      const shellGeo = geo.clone();
+      shellGeo.computeVertexNormals();
+      const pos = shellGeo.attributes.position;
+      const nrm = shellGeo.attributes.normal;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setXYZ(
+          i,
+          pos.getX(i) + nrm.getX(i) * shellThick,
+          pos.getY(i) + nrm.getY(i) * shellThick,
+          pos.getZ(i) + nrm.getZ(i) * shellThick
+        );
+      }
+      const shell = new THREE.Mesh(shellGeo, outlineShellMat);
+      mesh.add(shell);
+    }
+    // Subtle crease lines for illustrated low-poly readability
+    const edges = new THREE.EdgesGeometry(geo, opts.edgeAngle ?? 28);
+    const lines = new THREE.LineSegments(edges, creaseLineMat);
+    mesh.add(lines);
+  }
+  return mesh;
+}
+
+/**
+ * Builds a clean faceted lofted BufferGeometry from an array of 4-point rings:
+ * each ring is [x, yTop, yBot, halfWidth]
+ */
+function createLoftGeo(rings, capStart = true, capEnd = true) {
+  const pts = [];
+  const ringVerts = rings.map(([x, yTop, yBot, hw]) => [
+    [x, yTop, -hw],
+    [x, yTop,  hw],
+    [x, yBot,  hw],
+    [x, yBot, -hw]
+  ]);
+  for (let r = 0; r < ringVerts.length - 1; r++) {
+    const a = ringVerts[r], b = ringVerts[r + 1];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      pts.push(...a[i], ...b[i], ...b[j], ...a[i], ...b[j], ...a[j]);
+    }
+  }
+  if (capStart) {
+    const s = ringVerts[0];
+    pts.push(...s[0], ...s[1], ...s[2], ...s[0], ...s[2], ...s[3]);
+  }
+  if (capEnd) {
+    const e = ringVerts[ringVerts.length - 1];
+    pts.push(...e[0], ...e[2], ...e[1], ...e[0], ...e[3], ...e[2]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a low-poly flat ribbon strip along a 3D point path for the carrying strap.
+ */
+function createStrapRibbonGeo(points, width = 0.022) {
+  const pts = [];
+  const hw = width / 2;
+  const side = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const verts = points.map((p, i) => {
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(points.length - 1, i + 1)];
+    tangent.subVectors(next, prev).normalize();
+    side.crossVectors(tangent, up);
+    if (side.lengthSq() < 0.01) side.set(0, 0, 1);
+    else side.normalize();
+    return [
+      p.clone().addScaledVector(side, -hw),
+      p.clone().addScaledVector(side,  hw)
+    ];
+  });
+
+  for (let i = 0; i < verts.length - 1; i++) {
+    const [a0, a1] = verts[i];
+    const [b0, b1] = verts[i + 1];
+    pts.push(a0.x, a0.y, a0.z, b0.x, b0.y, b0.z, b1.x, b1.y, b1.z);
+    pts.push(a0.x, a0.y, a0.z, b1.x, b1.y, b1.z, a1.x, a1.y, a1.z);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ============================================================================
+// 3. WARDEN CARBINE (1.00 m LONG, x = -0.50 to +0.50, <= 400 TRIS)
+// ============================================================================
+const gunAnchor = new THREE.Group(); // Positioned in world (showcase or in hands)
+scene.add(gunAnchor);
+
+const gunRecoil = new THREE.Group(); // Recoil & reload tilt animations
+gunAnchor.add(gunRecoil);
+
+const gunRoot = new THREE.Group();
+gunRecoil.add(gunRoot);
+
+// --- 3.1 Wooden Stock & Forend (#7A5230) — 44 tris ---
+const stockRings = [
+  [-0.465,  0.008, -0.105, 0.021], // rear of wood (meets buttpad)
+  [-0.250,  0.012, -0.072, 0.020], // comb & lower stock
+  [-0.175, -0.004, -0.068, 0.018], // dipped semi-pistol wrist
+  [-0.120,  0.018, -0.036, 0.021], // receiver bedding
+  [ 0.080,  0.018, -0.034, 0.020], // mid forend
+  [ 0.250,  0.014, -0.018, 0.015]  // tapered forend tip
+];
+addMesh(createLoftGeo(stockRings, true, true), MAT.wood, gunRoot, { countAsGun: true });
+
+// --- 3.2 Rear Buttpad (#2B2D30) — 12 tris ---
+const buttpadRings = [
+  [-0.500,  0.006, -0.112, 0.0215],
+  [-0.465,  0.008, -0.105, 0.0215]
+];
+addMesh(createLoftGeo(buttpadRings, true, true), MAT.steel, gunRoot, { countAsGun: true });
+
+// --- 3.3 Player Color Stripe (#C83E2B) wrapping tightly around buttstock — 8 tris ---
+const stripeRings = [
+  [-0.405,  0.011, -0.097, 0.0222],
+  [-0.370,  0.012, -0.092, 0.0222]
+];
+addMesh(createLoftGeo(stripeRings, false, false), MAT.stripe, gunRoot, { countAsGun: true, shell: 0 });
+
+// --- 3.4 Dark Steel Receiver, Breech Recess, Sights & Barrel (#2B2D30) ---
+// Chunky faceted receiver (12 tris)
+addMesh(new THREE.BoxGeometry(0.23, 0.042, 0.038), MAT.steel, gunRoot, {
+  pos: [-0.055, 0.036, 0],
+  countAsGun: true
+});
+// Open ejection & loading breech recess on top-right (2 tris)
+addMesh(new THREE.PlaneGeometry(0.095, 0.022), MAT.breechDark, gunRoot, {
+  pos: [-0.055, 0.0575, 0.004],
+  rot: [-Math.PI / 2, 0, 0],
+  outline: false,
+  castShadow: false,
+  countAsGun: true
+});
+// Rear iron sight block (12 tris)
+addMesh(new THREE.BoxGeometry(0.032, 0.020, 0.026), MAT.steel, gunRoot, {
+  pos: [-0.125, 0.064, 0],
+  countAsGun: true
+});
+// Raised front barrel-clamp band (12 tris)
+addMesh(new THREE.BoxGeometry(0.045, 0.048, 0.042), MAT.steel, gunRoot, {
+  pos: [0.072, 0.038, 0],
+  countAsGun: true
+});
+// 6-sided dark steel rifle barrel: x = +0.08 to +0.50 (24 tris)
+const barrelGeo = new THREE.CylinderGeometry(0.016, 0.017, 0.42, 6);
+barrelGeo.rotateZ(-Math.PI / 2);
+addMesh(barrelGeo, MAT.steel, gunRoot, {
+  pos: [0.29, 0.040, 0],
+  countAsGun: true
+});
+// Front sight blade post near x = +0.44 (12 tris)
+addMesh(new THREE.BoxGeometry(0.016, 0.032, 0.010), MAT.steel, gunRoot, {
+  pos: [0.44, 0.066, 0],
+  countAsGun: true
+});
+// Trigger Guard loop (2 boxes = 24 tris) + curved Trigger (12 tris)
+addMesh(new THREE.BoxGeometry(0.105, 0.010, 0.014), MAT.steel, gunRoot, {
+  pos: [-0.105, -0.072, 0],
+  countAsGun: true
+});
+addMesh(new THREE.BoxGeometry(0.012, 0.038, 0.014), MAT.steel, gunRoot, {
+  pos: [-0.056, -0.052, 0],
+  rot: [0, 0, 0.20],
+  countAsGun: true
+});
+addMesh(new THREE.BoxGeometry(0.008, 0.026, 0.007), MAT.steel, gunRoot, {
+  pos: [-0.108, -0.048, 0],
+  rot: [0, 0, -0.25],
+  countAsGun: true
+});
+
+// --- 3.5 Animated Bolt-Action Assembly (44 tris) ---
+const boltSlide = new THREE.Group();
+boltSlide.position.set(-0.095, 0.042, 0);
+gunRoot.add(boltSlide);
+
+const boltRotate = new THREE.Group();
+boltSlide.add(boltRotate);
+
+// 6-sided bolt cylinder (24 tris)
+const boltCylGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.105, 6);
+boltCylGeo.rotateZ(-Math.PI / 2);
+addMesh(boltCylGeo, MAT.boltSteel, boltRotate, { pos: [0.02, 0, 0], countAsGun: true });
+
+// Swept-down bolt handle shaft on +z side (12 tris)
+addMesh(new THREE.BoxGeometry(0.012, 0.055, 0.012), MAT.steel, boltRotate, {
+  pos: [0, -0.022, 0.024],
+  rot: [-0.22, 0, 0.14],
+  countAsGun: true
+});
+// Low-poly faceted bolt knob (8 tris)
+addMesh(new THREE.OctahedronGeometry(0.013, 0), MAT.boltSteel, boltRotate, {
+  pos: [-0.005, -0.050, 0.030],
+  countAsGun: true
+});
+
+// --- 3.6 Underbarrel Flare Tube + Orange Tip (#FF8C2E) (66 tris) ---
+// Rear mounting clamp/rail tucked under forend (12 tris)
+addMesh(new THREE.BoxGeometry(0.14, 0.028, 0.032), MAT.steel, gunRoot, {
+  pos: [0.17, -0.008, 0],
+  countAsGun: true
+});
+// Thick 6-sided dark steel flare launcher tube: x = +0.18 to +0.365 (24 tris)
+const flareTubeGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.185, 6);
+flareTubeGeo.rotateZ(-Math.PI / 2);
+addMesh(flareTubeGeo, MAT.steel, gunRoot, {
+  pos: [0.2725, -0.012, 0],
+  countAsGun: true
+});
+// Bright Orange Flare Tip collar: x = +0.365 to +0.425 (24 tris)
+const flareTipGeo = new THREE.CylinderGeometry(0.0265, 0.0265, 0.060, 6);
+flareTipGeo.rotateZ(-Math.PI / 2);
+addMesh(flareTipGeo, MAT.flare, gunRoot, {
+  pos: [0.395, -0.012, 0],
+  countAsGun: true
+});
+// Dark inner bore visible from front (6 tris)
+const boreGeo = new THREE.CircleGeometry(0.019, 6);
+boreGeo.rotateY(Math.PI / 2);
+addMesh(boreGeo, MAT.boreDark, gunRoot, {
+  pos: [0.4258, -0.012, 0],
+  outline: false,
+  castShadow: false,
+  countAsGun: true
+});
+
+// --- 3.7 Carrying Strap / Sling (Swivels + Showcase Hanging Strap) ---
+const REAR_SWIVEL = new THREE.Vector3(-0.41, -0.098, 0);
+const FRONT_SWIVEL = new THREE.Vector3(0.21, -0.032, 0);
+
+// 2 dark steel sling swivel loops (24 tris)
+addMesh(new THREE.BoxGeometry(0.014, 0.016, 0.016), MAT.steel, gunRoot, {
+  pos: [REAR_SWIVEL.x, REAR_SWIVEL.y, REAR_SWIVEL.z],
+  countAsGun: true
+});
+addMesh(new THREE.BoxGeometry(0.014, 0.016, 0.016), MAT.steel, gunRoot, {
+  pos: [FRONT_SWIVEL.x, FRONT_SWIVEL.y, FRONT_SWIVEL.z],
+  countAsGun: true
+});
+
+// Showcase hanging U-arc strap (16 tris ribbon + 12 tris buckle = 28 tris)
+const hangingStrapGroup = new THREE.Group();
+gunRoot.add(hangingStrapGroup);
+
+const hangPts = [];
+for (let i = 0; i <= 8; i++) {
+  const t = i / 8;
+  const x = THREE.MathUtils.lerp(REAR_SWIVEL.x, FRONT_SWIVEL.x, t);
+  const yBase = THREE.MathUtils.lerp(REAR_SWIVEL.y, FRONT_SWIVEL.y, t);
+  const sag = Math.sin(t * Math.PI) * 0.145;
+  hangPts.push(new THREE.Vector3(x, yBase - sag, 0));
+}
+addMesh(createStrapRibbonGeo(hangPts, 0.022), MAT.strap, hangingStrapGroup, {
+  countAsGun: true,
+  shell: 0
+});
+// Metal adjustment buckle on strap
+addMesh(new THREE.BoxGeometry(0.020, 0.012, 0.026), MAT.steel, hangingStrapGroup, {
+  pos: [hangPts[6].x, hangPts[6].y, 0],
+  rot: [0, 0, 0.35],
+  countAsGun: true
+});
+
+// Compute exact gun core triangle count dynamically
+let gunTris = 0;
+gunRoot.traverse(obj => {
+  if (obj.isMesh && obj.userData.isGunCore) {
+    gunTris += countGeoTris(obj.geometry);
+  }
+});
+document.getElementById('tri-count').textContent = Math.round(gunTris);
+
+// ============================================================================
+// 4. MUZZLE FLASH, BREECH BULLET, FLYING BULLETS & SPENT CASINGS
+// ============================================================================
+// Stylized low-poly warm-yellow muzzle flash cone at x = +0.51
+const flashGeo = new THREE.ConeGeometry(0.055, 0.22, 5);
+flashGeo.rotateZ(-Math.PI / 2);
+flashGeo.translate(0.11, 0, 0);
+const muzzleFlash = new THREE.Mesh(flashGeo, MAT.muzzleFlash);
+muzzleFlash.position.set(0.505, 0.040, 0);
+muzzleFlash.visible = false;
+gunRoot.add(muzzleFlash);
+
+// Visible Yellow Bullet inside open breech (for bolt cycling & reload feeding)
+function createYellowBulletMesh() {
+  const g = new THREE.Group();
+  const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.036, 6), MAT.brass);
+  casing.rotation.z = -Math.PI / 2;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.018, 6), MAT.bulletTip);
+  tip.rotation.z = -Math.PI / 2;
+  tip.position.x = 0.027;
+  g.add(casing, tip);
+  return g;
+}
+
+const breechBullet = createYellowBulletMesh();
+breechBullet.position.set(-0.055, 0.062, 0.002);
+breechBullet.visible = false;
+gunRoot.add(breechBullet);
+
+// Active flying yellow projectiles (Range: 60 m, ~45 m/s)
+const projectiles = [];
+const projBulletGeo = new THREE.ConeGeometry(0.008, 0.042, 5);
+projBulletGeo.rotateZ(-Math.PI / 2);
+const projTracerGeo = new THREE.BoxGeometry(0.65, 0.009, 0.009);
+projTracerGeo.translate(-0.34, 0, 0);
+
+function spawnYellowBullet() {
+  const muzzleWorld = new THREE.Vector3(0.51, 0.040, 0);
+  const dirWorld = new THREE.Vector3(1, 0, 0);
+  gunRoot.localToWorld(muzzleWorld);
+  const q = new THREE.Quaternion();
+  gunRoot.getWorldQuaternion(q);
+  dirWorld.applyQuaternion(q).normalize();
+
+  const g = new THREE.Group();
+  g.position.copy(muzzleWorld);
+  g.quaternion.copy(q);
+  const tip = new THREE.Mesh(projBulletGeo, MAT.bulletTip);
+  const streak = new THREE.Mesh(projTracerGeo, MAT.tracer);
+  g.add(tip, streak);
+  scene.add(g);
+
+  projectiles.push({
+    mesh: g,
+    dir: dirWorld,
+    dist: 0,
+    speed: 45 // m/s
+  });
+}
+
+// Active spinning spent yellow brass shell casings
+const casings = [];
+const casingGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.034, 6);
+casingGeo.rotateZ(Math.PI / 2);
+
+function spawnSpentCasing() {
+  const portWorld = new THREE.Vector3(-0.055, 0.065, 0.022);
+  gunRoot.localToWorld(portWorld);
+  const q = new THREE.Quaternion();
+  gunRoot.getWorldQuaternion(q);
+
+  const vel = new THREE.Vector3(-0.25 + (Math.random() - 0.5) * 0.25, 1.35 + Math.random() * 0.3, 1.15 + Math.random() * 0.35);
+  vel.applyQuaternion(q);
+
+  const m = new THREE.Mesh(casingGeo, MAT.brass);
+  m.position.copy(portWorld);
+  m.castShadow = true;
+  scene.add(m);
+
+  casings.push({
+    mesh: m,
+    vel,
+    spin: new THREE.Vector3(14, 18, 11),
+    life: 2.6,
+    bounced: false
+  });
+}
+
+// ============================================================================
+// 5. ON PERSON MODE (1.80 m LOW-POLY WARDEN FIGURE + WORN SHOULDER STRAP)
+// ============================================================================
+const personGroup = new THREE.Group();
+personGroup.visible = false;
+scene.add(personGroup);
+
+// Legs & Boots (y = 0.00 to 0.86 m)
+for (const side of [-1, 1]) {
+  const z = side * 0.11;
+  // Dark boot
+  addMesh(new THREE.BoxGeometry(0.24, 0.16, 0.13), MAT.boots, personGroup, { pos: [0.04, 0.08, z], shell: 0.005 });
+  // Pants leg
+  addMesh(new THREE.BoxGeometry(0.15, 0.72, 0.14), MAT.pants, personGroup, { pos: [0, 0.50, z], shell: 0.005 });
+}
+
+// Upper Body Pivot (absorbs subtle recoil & reload lean)
+const upperBody = new THREE.Group();
+upperBody.position.set(0, 0.86, 0);
+personGroup.add(upperBody);
+
+// Ranger Jacket Torso (y = 0.86 to 1.46 m)
+addMesh(new THREE.BoxGeometry(0.24, 0.58, 0.42), MAT.jacket, upperBody, { pos: [0, 0.29, 0], shell: 0.005 });
+// Tactical Vest / Chest Rig Accent
+addMesh(new THREE.BoxGeometry(0.27, 0.34, 0.36), MAT.vest, upperBody, { pos: [0.005, 0.32, 0], shell: 0.004 });
+// Compact Field Backpack
+addMesh(new THREE.BoxGeometry(0.16, 0.36, 0.28), MAT.vest, upperBody, { pos: [-0.19, 0.31, 0], shell: 0.005 });
+// Player Color Shoulder Patch (#C83E2B) on left & right shoulders
+addMesh(new THREE.BoxGeometry(0.12, 0.09, 0.03), MAT.stripe, upperBody, { pos: [0, 0.47, -0.22], shell: 0 });
+addMesh(new THREE.BoxGeometry(0.12, 0.09, 0.03), MAT.stripe, upperBody, { pos: [0, 0.47,  0.22], shell: 0 });
+
+// Neck & Head (top at exactly y = 1.80 m)
+addMesh(new THREE.BoxGeometry(0.10, 0.08, 0.10), MAT.skin, upperBody, { pos: [0, 0.61, 0], shell: 0.004 });
+addMesh(new THREE.BoxGeometry(0.21, 0.24, 0.20), MAT.skin, upperBody, { pos: [0.01, 0.76, 0], shell: 0.005 });
+// Low-poly cap/hair reaching y = 1.80 m
+addMesh(new THREE.BoxGeometry(0.23, 0.08, 0.22), MAT.hair, upperBody, { pos: [0.005, 0.90, 0], shell: 0.004 });
+addMesh(new THREE.BoxGeometry(0.10, 0.03, 0.20), MAT.boots, upperBody, { pos: [0.13, 0.87, 0], shell: 0.003 });
+
+// Articulated Arms (Left arm supports forend, Right arm grips stock & cycles bolt)
+const leftArm = new THREE.Group();
+leftArm.position.set(0.02, 0.48, -0.25);
+upperBody.add(leftArm);
+addMesh(new THREE.BoxGeometry(0.11, 0.11, 0.36), MAT.jacket, leftArm, { pos: [0.16, -0.10, 0.08], rot: [0.30, 0.95, 0], shell: 0.004 });
+addMesh(new THREE.BoxGeometry(0.09, 0.09, 0.10), MAT.skin, leftArm, { pos: [0.33, -0.15, 0.18], shell: 0.003 });
+
+const rightArm = new THREE.Group();
+rightArm.position.set(0.02, 0.48, 0.25);
+upperBody.add(rightArm);
+addMesh(new THREE.BoxGeometry(0.11, 0.11, 0.30), MAT.jacket, rightArm, { pos: [0.12, -0.12, -0.05], rot: [-0.20, 0.55, 0], shell: 0.004 });
+const rightHand = addMesh(new THREE.BoxGeometry(0.09, 0.09, 0.10), MAT.skin, rightArm, { pos: [0.22, -0.16, -0.11], shell: 0.003 });
+
+// Dynamic Worn Shoulder Strap Mesh (routed from front swivel -> left shoulder -> back -> right hip -> rear swivel)
+const wornStrapMesh = new THREE.Mesh(new THREE.BufferGeometry(), MAT.strap);
+wornStrapMesh.castShadow = true;
+wornStrapMesh.visible = false;
+scene.add(wornStrapMesh);
+
+const wornStrapCurvePts = [
+  new THREE.Vector3(), // 0: front swivel (world)
+  new THREE.Vector3(), // 1: left chest
+  new THREE.Vector3(), // 2: top of left shoulder
+  new THREE.Vector3(), // 3: mid-back diagonal
+  new THREE.Vector3(), // 4: right lower back / under arm
+  new THREE.Vector3()  // 5: rear swivel (world)
+];
+
+function updateWornStrap() {
+  if (!onPerson) return;
+  gunRoot.updateMatrixWorld(true);
+  upperBody.updateMatrixWorld(true);
+
+  wornStrapCurvePts[0].copy(FRONT_SWIVEL).applyMatrix4(gunRoot.matrixWorld);
+  wornStrapCurvePts[1].set(0.16, 0.44, -0.15).applyMatrix4(upperBody.matrixWorld);
+  wornStrapCurvePts[2].set(-0.02, 0.60, -0.17).applyMatrix4(upperBody.matrixWorld);
+  wornStrapCurvePts[3].set(-0.14, 0.36,  0.04).applyMatrix4(upperBody.matrixWorld);
+  wornStrapCurvePts[4].set(0.02, 0.16,  0.22).applyMatrix4(upperBody.matrixWorld);
+  wornStrapCurvePts[5].copy(REAR_SWIVEL).applyMatrix4(gunRoot.matrixWorld);
+
+  const curve = new THREE.CatmullRomCurve3(wornStrapCurvePts);
+  const sampled = curve.getPoints(14);
+  const newGeo = createStrapRibbonGeo(sampled, 0.026);
+  wornStrapMesh.geometry.dispose();
+  wornStrapMesh.geometry = newGeo;
+}
+
+// ============================================================================
+// 6. WEB AUDIO SYNTH (ZERO EXTERNAL SOUND URLS)
+// ============================================================================
+let audioCtx = null;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playGunshot() {
+  const ctx = getAudio();
+  const now = ctx.currentTime;
+  // Punchy low-poly crack (filtered noise burst)
+  const dur = 0.20;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(2200, now);
+  filter.frequency.exponentialRampToValueAtTime(260, now + dur);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.32, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  src.connect(filter).connect(gain).connect(ctx.destination);
+  src.start(now);
+
+  // Low thump
+  const osc = ctx.createOscillator();
+  const og = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(160, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+  og.gain.setValueAtTime(0.28, now);
+  og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  osc.connect(og).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.12);
+}
+
+function playMetalClick(freq = 720, vol = 0.10) {
+  const ctx = getAudio();
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(freq, now);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 0.045);
+  g.gain.setValueAtTime(vol, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.05);
+}
+
+// ============================================================================
+// 7. WEAPON STATE: FIRE (1 SHOT/S), RELOAD (2.5 S) & ON PERSON MODE
+// ============================================================================
+const MAX_MAG = 8;
+const MAX_SPARE = 40;
+const FIRE_COOLDOWN = 1.0; // 1 shot per second
+const RELOAD_DURATION = 2.5;
+
+let mag = MAX_MAG;
+let spare = MAX_SPARE;
+let fireTimer = 0;         // > 0 during 1.0s shot + bolt cycle
+let casingEjected = false;
+let boltClickPlayed = false;
+
+let reloading = false;
+let reloadElapsed = 0;
+let reloadRoundsNeeded = 0;
+let reloadBulletsLoaded = 0;
+
+let onPerson = false;
+
+// UI elements
+const magValEl = document.getElementById('mag-val');
+const spareValEl = document.getElementById('spare-val');
+const pipsEl = document.getElementById('pips');
+const reloadWrapEl = document.getElementById('reload-wrap');
+const reloadTimeEl = document.getElementById('reload-time');
+const reloadFillEl = document.getElementById('reload-fill');
+const hintEl = document.getElementById('hint');
+const btnFire = document.getElementById('btn-fire');
+const btnReload = document.getElementById('btn-reload');
+const btnPerson = document.getElementById('btn-person');
+
+// Build 8 yellow bullet pips
+const pipEls = [];
+for (let i = 0; i < MAX_MAG; i++) {
+  const p = document.createElement('div');
+  p.className = 'pip';
+  pipsEl.appendChild(p);
+  pipEls.push(p);
+}
+
+function updateAmmoHUD() {
+  magValEl.textContent = mag;
+  spareValEl.textContent = spare;
+  for (let i = 0; i < MAX_MAG; i++) {
+    pipEls[i].classList.toggle('empty', i >= mag);
+  }
+}
+updateAmmoHUD();
+
+let hintTimeout = null;
+function showHint(msg) {
+  hintEl.textContent = msg;
+  hintEl.classList.add('show');
+  clearTimeout(hintTimeout);
+  hintTimeout = setTimeout(() => hintEl.classList.remove('show'), 1800);
+}
+
+function triggerFire() {
+  if (reloading || fireTimer > 0) return;
+  if (mag <= 0) {
+    playMetalClick(420, 0.12);
+    btnReload.classList.remove('pulse');
+    void btnReload.offsetWidth;
+    btnReload.classList.add('pulse');
+    showHint('Empty magazine — press Reload (R)');
+    return;
+  }
+
+  mag--;
+  updateAmmoHUD();
+  fireTimer = FIRE_COOLDOWN;
+  casingEjected = false;
+  boltClickPlayed = false;
+
+  // Muzzle flash + yellow bullet projectile + gunshot audio
+  muzzleFlash.visible = true;
+  muzzleFlash.rotation.x = Math.random() * Math.PI * 2;
+  spawnYellowBullet();
+  playGunshot();
+}
+
+function triggerReload() {
+  if (reloading) return;
+  if (mag === MAX_MAG && spare > 0) {
+    showHint('Magazine full');
+    playMetalClick(560, 0.06);
+    return;
+  }
+  if (mag === 0 && spare === 0) {
+    spare = MAX_SPARE;
+    updateAmmoHUD();
+    showHint('Spare ammo resupplied (40 rounds)');
+  } else if (spare === 0) {
+    spare = MAX_SPARE;
+    updateAmmoHUD();
+  }
+
+  reloading = true;
+  reloadElapsed = 0;
+  fireTimer = 0;
+  reloadRoundsNeeded = Math.min(MAX_MAG - mag, spare);
+  reloadBulletsLoaded = 0;
+  reloadWrapEl.classList.add('active');
+  playMetalClick(680, 0.09);
+}
+
+// Smooth camera framing transition when toggling On Person
+const camGoalPos = new THREE.Vector3();
+const camGoalTarget = new THREE.Vector3();
+let camLerping = false;
+
+function toggleOnPerson() {
+  onPerson = !onPerson;
+  btnPerson.classList.toggle('on', onPerson);
+  personGroup.visible = onPerson;
+  hangingStrapGroup.visible = !onPerson;
+  wornStrapMesh.visible = onPerson;
+
+  if (onPerson) {
+    // Place rifle in Warden's two-handed ready stance
+    gunAnchor.position.set(0.32, 1.24, 0.07);
+    gunAnchor.rotation.set(0, -0.10, 0.04);
+    camGoalTarget.set(0.12, 1.02, 0);
+    camGoalPos.set(1.65, 1.48, 2.35);
+    updateWornStrap();
+  } else {
+    // Return rifle to centered studio showcase
+    gunAnchor.position.set(0, 0.34, 0);
+    gunAnchor.rotation.set(0, 0, 0);
+    camGoalTarget.set(0, 0.32, 0);
+    camGoalPos.set(0.18, 0.56, 1.48);
+  }
+  camLerping = true;
+}
+
+btnFire.addEventListener('click', triggerFire);
+btnReload.addEventListener('click', triggerReload);
+btnPerson.addEventListener('click', toggleOnPerson);
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); triggerFire(); }
+  if (e.code === 'KeyR') triggerReload();
+});
+
+// Cancel camera auto-lerp as soon as user interacts with OrbitControls
+controls.addEventListener('start', () => { camLerping = false; });
+
+// ============================================================================
+// 8. ANIMATION LOOP (60 FPS)
+// ============================================================================
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Initial showcase framing
+gunAnchor.position.set(0, 0.34, 0);
+controls.target.set(0, 0.32, 0);
+camera.position.set(0.18, 0.56, 1.48);
+controls.update();
+
+const clock = new THREE.Clock();
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  // Smooth camera transition on mode toggle
+  if (camLerping) {
+    const k = Math.min(1, dt * 6);
+    camera.position.lerp(camGoalPos, k);
+    controls.target.lerp(camGoalTarget, k);
+    if (camera.position.distanceTo(camGoalPos) < 0.01) camLerping = false;
+  }
+  controls.update();
+
+  // Default pose targets
+  let recoilX = 0, recoilPitch = 0, reloadRoll = 0, reloadYaw = 0;
+  let boltRotX = 0, boltBackX = 0;
+  let rightHandCycle = 0;
+  breechBullet.visible = false;
+
+  // --- A. Fire + Bolt-Action Cycle Animation (1.0 s) ---
+  if (fireTimer > 0) {
+    fireTimer = Math.max(0, fireTimer - dt);
+    const elapsed = FIRE_COOLDOWN - fireTimer; // 0.0 -> 1.0 s
+
+    // Muzzle flash visible for first 0.06 s
+    muzzleFlash.visible = elapsed < 0.06;
+
+    // Crisp recoil kickback & muzzle rise (0.0 -> 0.24 s)
+    if (elapsed < 0.24) {
+      const k = Math.sin((elapsed / 0.24) * Math.PI);
+      recoilX = -0.055 * k;
+      recoilPitch = 0.095 * k;
+    }
+
+    // Bolt-action cycle (0.22 s -> 0.85 s)
+    if (elapsed >= 0.22 && elapsed <= 0.85) {
+      const bT = (elapsed - 0.22) / 0.63; // 0 -> 1
+      rightHandCycle = Math.sin(bT * Math.PI);
+      if (bT < 0.20) {
+        // Rotate bolt up 65°
+        boltRotX = -(bT / 0.20) * 1.14;
+      } else if (bT < 0.50) {
+        // Pull bolt back -0.085 m
+        boltRotX = -1.14;
+        boltBackX = -((bT - 0.20) / 0.30) * 0.085;
+      } else if (bT < 0.80) {
+        // Eject spent yellow brass casing at peak pullback, then push forward
+        if (!casingEjected) {
+          casingEjected = true;
+          spawnSpentCasing();
+          playMetalClick(940, 0.08);
+        }
+        boltRotX = -1.14;
+        boltBackX = -(1 - (bT - 0.50) / 0.30) * 0.085;
+        if (mag > 0) {
+          breechBullet.visible = true;
+          breechBullet.position.set(-0.065 + ((bT - 0.50) / 0.30) * 0.035, 0.056, 0.002);
+        }
+      } else {
+        // Rotate bolt down to lock
+        if (!boltClickPlayed) {
+          boltClickPlayed = true;
+          playMetalClick(620, 0.09);
+        }
+        boltRotX = -(1 - (bT - 0.80) / 0.20) * 1.14;
+      }
+    }
+  }
+
+  // --- B. Reload Animation (2.50 s) ---
+  if (reloading) {
+    reloadElapsed += dt;
+    const u = Math.min(1, reloadElapsed / RELOAD_DURATION);
+    reloadFillEl.style.width = `${(u * 100).toFixed(1)}%`;
+    reloadTimeEl.textContent = `${Math.max(0, RELOAD_DURATION - reloadElapsed).toFixed(1)}s`;
+
+    if (reloadElapsed < 0.40) {
+      // 0.0 - 0.4 s: Tilt rifle & open bolt
+      const k = reloadElapsed / 0.40;
+      reloadRoll = -0.34 * k;
+      reloadYaw = onPerson ? 0.35 * k : 0.14 * k;
+      boltRotX = -1.14 * Math.min(1, k * 2);
+      boltBackX = -0.085 * Math.max(0, (k - 0.35) / 0.65);
+    } else if (reloadElapsed < 2.00) {
+      // 0.4 - 2.0 s: Feed visible yellow bullets into open breech one by one
+      reloadRoll = -0.34;
+      reloadYaw = onPerson ? 0.35 : 0.14;
+      boltRotX = -1.14;
+      boltBackX = -0.085;
+
+      const feedU = (reloadElapsed - 0.40) / 1.60;
+      const count = Math.max(1, reloadRoundsNeeded);
+      const idx = Math.floor(feedU * count);
+      const localU = (feedU * count) - idx;
+
+      if (idx > reloadBulletsLoaded && reloadBulletsLoaded < reloadRoundsNeeded) {
+        reloadBulletsLoaded = idx;
+        playMetalClick(860 + idx * 25, 0.07);
+      }
+
+      // Drop yellow bullet cleanly into the open breech
+      breechBullet.visible = true;
+      breechBullet.position.set(-0.055, 0.115 - localU * 0.058, 0.015 * (1 - localU));
+      rightHandCycle = 0.7 + 0.3 * Math.sin(localU * Math.PI);
+    } else if (reloadElapsed < RELOAD_DURATION) {
+      // 2.0 - 2.5 s: Slide bolt forward, lock down, level rifle
+      const k = (reloadElapsed - 2.00) / 0.50;
+      reloadRoll = -0.34 * (1 - k);
+      reloadYaw = (onPerson ? 0.35 : 0.14) * (1 - k);
+      if (k < 0.60) {
+        boltRotX = -1.14;
+        boltBackX = -0.085 * (1 - k / 0.60);
+      } else {
+        boltRotX = -1.14 * (1 - (k - 0.60) / 0.40);
+      }
+    } else {
+      // Finish reload
+      reloading = false;
+      reloadWrapEl.classList.remove('active');
+      const loaded = Math.min(MAX_MAG - mag, spare);
+      mag += loaded;
+      spare -= loaded;
+      updateAmmoHUD();
+      playMetalClick(580, 0.11);
+    }
+  }
+
+  // Apply transforms to gun & bolt
+  gunRecoil.position.set(recoilX, 0, 0);
+  gunRecoil.rotation.set(reloadRoll, reloadYaw, recoilPitch);
+  boltSlide.position.x = -0.095 + boltBackX;
+  boltRotate.rotation.x = boltRotX;
+
+  // Apply character animation & worn shoulder strap update in On Person mode
+  if (onPerson) {
+    upperBody.rotation.z = recoilPitch * 0.35;
+    upperBody.position.x = recoilX * 0.35;
+    rightArm.position.x = 0.02 + rightHandCycle * 0.06;
+    rightArm.rotation.z = rightHandCycle * 0.25;
+    updateWornStrap();
+  }
+
+  // --- C. Update Flying Yellow Bullets (Range 60 m) ---
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    const step = p.speed * dt;
+    p.mesh.position.addScaledVector(p.dir, step);
+    p.dist += step;
+    if (p.dist >= 60) {
+      scene.remove(p.mesh);
+      projectiles.splice(i, 1);
+    }
+  }
+
+  // --- D. Update Ejected Yellow Brass Casings ---
+  for (let i = casings.length - 1; i >= 0; i--) {
+    const c = casings[i];
+    c.vel.y -= 9.8 * dt;
+    c.mesh.position.addScaledVector(c.vel, dt);
+    c.mesh.rotation.x += c.spin.x * dt;
+    c.mesh.rotation.y += c.spin.y * dt;
+    c.mesh.rotation.z += c.spin.z * dt;
+
+    if (c.mesh.position.y < 0.008) {
+      c.mesh.position.y = 0.008;
+      c.vel.y *= -0.42;
+      c.vel.x *= 0.65;
+      c.vel.z *= 0.65;
+      c.spin.multiplyScalar(0.5);
+      if (!c.bounced) {
+        c.bounced = true;
+        playMetalClick(1350, 0.035);
+      }
+    }
+    c.life -= dt;
+    if (c.life <= 0) {
+      scene.remove(c.mesh);
+      casings.splice(i, 1);
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.onload = () => {
+  renderer.setAnimationLoop(animate);
+};
+</script>
+</body>
+</html>

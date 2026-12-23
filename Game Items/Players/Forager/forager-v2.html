@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warden: Forager</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;font:14px system-ui,sans-serif;color:#222}
+canvas{display:block;touch-action:none}
+header{position:fixed;top:12px;left:14px}h1{margin:0;font-size:24px}
+nav{position:fixed;bottom:10px;left:0;right:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:0 8px}
+button{border:1px solid #ccc;background:#fff;border-radius:6px;padding:7px 11px;cursor:pointer}
+button.on{background:#5FA85A;border-color:#5FA85A;color:#fff}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>Forager</h1><div id="info"></div></header>
+<nav id="ui"></nav>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// Change this to make another Warden
+const WARDEN={name:'Forager',color:0x5FA85A,gear:['hood','herbpouch']};
+const V=(x,y,z)=>new THREE.Vector3(x,y,z), {sin,cos,PI,max,min,exp}=Math;
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xffffff);
+const camera=new THREE.PerspectiveCamera(30,1,.02,50);
+scene.add(new THREE.HemisphereLight(0xffffff,0x777066,2.1));
+const sun=new THREE.DirectionalLight(0xffffff,1.4);sun.position.set(2,4,3);scene.add(sun);
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(.45,24),new THREE.MeshBasicMaterial({color:0xe6e3de}));
+shadow.rotation.x=-PI/2;shadow.scale.y=.6;scene.add(shadow);
+
+const mats={},lines=[],body=[];
+const grad=new THREE.DataTexture(new Uint8Array([150,205,255]),3,1,THREE.RedFormat);grad.needsUpdate=true;
+const lineMat=new THREE.MeshBasicMaterial({color:0x17130f,side:THREE.BackSide});
+const mat=c=>mats[c]??=new THREE.MeshToonMaterial({color:c,gradientMap:grad});
+function add(parent,geo,color,x=0,y=0,z=0,group='body'){
+  const m=new THREE.Mesh(geo,mat(color));m.position.set(x,y,z);parent.add(m);
+  const hull=geo.clone(),p=hull.attributes.position,n=hull.attributes.normal;
+  for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)+n.getX(i)*.0055,p.getY(i)+n.getY(i)*.0055,p.getZ(i)+n.getZ(i)*.0055);
+  const l=new THREE.Mesh(hull,lineMat);m.add(l);lines.push(l);
+  m.userData.group=group;body.push(m);return m;
+}
+const box=(w,h,d,r=.3)=>new RoundedBoxGeometry(w,h,d,3,min(w,h,d)*r);
+const cyl=(rt,rb,h,s=20,open=false)=>new THREE.CylinderGeometry(rt,rb,h,s,1,open);
+// Smooth shape through rings of [y, radiusX, radiusZ, offsetZ]
+function loft(rings,N=24){
+  rings=[...rings].sort((a,b)=>a[0]-b[0]);
+  const v=[],f=[],R=rings.length;
+  for(const [y,rx,rz=rx,z=0] of rings)for(let i=0;i<N;i++){const a=i/N*PI*2;v.push(sin(a)*rx,y,cos(a)*rz+z);}
+  for(let j=0;j<R-1;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;f.push(a,b,a+N,b,b+N,a+N);}
+  v.push(0,rings[0][0],rings[0][3]||0,0,rings[R-1][0],rings[R-1][3]||0);
+  for(let i=0;i<N;i++){const k=(i+1)%N;f.push(R*N,k,i,R*N+1,(R-1)*N+i,(R-1)*N+k);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(f);g.computeVertexNormals();return g;
+}
+const strip=(pts,r)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p=>V(...p))),24,r,8);
+function node(name,parent,x=0,y=0,z=0,Type=THREE.Bone){const b=new Type();b.name=name;b.position.set(x,y,z);parent.add(b);return b;}
+
+const JACKET=0x5b6340,DARK=0x4a5234,TROUSER=0x35322c,BOOT=0x4a3426,SKIN=0xbd8560,GLOVE=0x2a2724,PACK=0x2e2e29,ROPE=0xc09a62,METAL=0x25272a,WOOD=0x8a5a33,HAIR=0x3a261a,RED=WARDEN.color;
+
+// Skeleton
+const warden=new THREE.Group();warden.name=WARDEN.name;scene.add(warden);
+const hips=node('hips',warden,0,.95,0), spine=node('spine',hips,0,.08,0), head=node('head',spine,0,.49,0);
+const arms={},legs={};
+for(const [k,s] of [['L',1],['R',-1]]){
+  const sh=node('shoulder'+k,spine,.23*s,.38,0), el=node('elbow'+k,sh,0,-.29,0);
+  add(sh,loft([[.055,.035],[.03,.075],[-.05,.083],[-.16,.07],[-.25,.064],[-.31,.062]]),JACKET,0,0,0,'arm');
+  add(el,loft([[.02,.063],[-.05,.071],[-.13,.062],[-.2,.049]]),JACKET,0,0,0,'arm');
+  add(el,cyl(.054,.054,.035),DARK,0,-.205,0,'arm');
+  add(el,cyl(.049,.045,.05),GLOVE,0,-.235,0,'arm');
+  add(el,box(.062,.095,.092,.45),GLOVE,0,-.29,0,'arm');
+  for(let i=0;i<4;i++)add(el,new THREE.CapsuleGeometry(.0115,.042,3,8),GLOVE,-.008*s,-.352,.034-i*.023,'arm').rotation.z=-.25*s;
+  add(el,new THREE.CapsuleGeometry(.015,.038,3,8),GLOVE,-.022*s,-.305,.058,'arm').rotation.x=-.5;
+  arms[k]={s,sh,el};
+  const th=node('thigh'+k,hips,.105*s,0,0), kn=node('knee'+k,th,0,-.44,0);
+  add(th,loft([[.04,.085],[-.08,.103,.105],[-.2,.092],[-.36,.078],[-.46,.072]]),TROUSER);
+  add(th,box(.04,.15,.11),TROUSER,.09*s,-.25,0);
+  add(th,box(.048,.04,.118),GLOVE,.092*s,-.17,0);
+  add(kn,loft([[.02,.072],[-.07,.08],[-.15,.072],[-.19,.083],[-.225,.064]]),TROUSER);
+  add(kn,loft([[-.2,.07],[-.23,.072],[-.33,.062],[-.42,.058],[-.47,.066]]),BOOT);
+  add(kn,box(.132,.09,.235,.48),BOOT,0,-.453,.048);
+  add(kn,box(.146,.036,.255,.4),0x2c2018,0,-.492,.048);
+  for(let i=0;i<4;i++)add(kn,box(.075,.009,.012),0x1d1510,0,-.27-i*.045,.069-i*.003).rotation.z=i%2?.3:-.3;
+  legs[k]={th,kn};
+}
+// Hips and belt
+add(hips,loft([[-.11,.09,.08],[-.06,.165,.115],[.07,.165,.112]]),TROUSER);
+add(hips,loft([[.055,.174,.122],[.115,.172,.12]]),0x33261b);
+add(hips,box(.07,.052,.02),0xa08a58,0,.085,.123);
+for(const x of [-.12,.11])add(hips,box(.065,.08,.04),BOOT,x,.06,.12);
+// Field jacket
+add(spine,loft([[0,.172,.116],[.07,.165,.11],[.17,.183,.122],[.29,.218,.136],[.37,.23,.128],[.43,.19,.105],[.475,.085,.078]]),JACKET);
+add(spine,box(.016,.39,.014),DARK,0,.23,.133);
+for(const s of [-1,1]){
+  add(spine,box(.105,.095,.028),JACKET,.092*s,.27,.128).rotation.y=.2*s;
+  add(spine,box(.115,.032,.038),DARK,.092*s,.323,.13).rotation.y=.2*s;
+  add(spine,box(.095,.08,.03),JACKET,.085*s,.075,.109).rotation.y=.25*s;
+  add(spine,box(.105,.026,.038),DARK,.085*s,.12,.111).rotation.y=.25*s;
+  add(spine,box(.075,.085,.018),DARK,.052*s,.45,.098).rotation.set(-.35,.3*s,.65*s);
+  add(spine,strip([[.11*s,.42,-.15],[.14*s,.485,-.02],[.14*s,.4,.115],[.15*s,.27,.138],[.17*s,.15,.1],[.14*s,.08,-.1]],.019),PACK);
+}
+add(spine,loft([[.44,.082,.078],[.5,.068,.066]]),JACKET);
+// Backpack, pocket and radio
+add(spine,box(.33,.4,.16,.3),PACK,0,.24,-.21);
+add(spine,box(.34,.12,.175,.35),0x383830,0,.4,-.212);
+add(spine,box(.25,.17,.06,.35),PACK,0,.16,-.3);
+for(const s of [-1,1])add(spine,box(.018,.4,.012),METAL,.085*s,.25,-.3);
+add(spine,box(.065,.12,.048),METAL,.15,.34,.158);
+add(spine,box(.04,.03,.012),0x555a5c,.15,.37,.186);
+add(spine,cyl(.007,.009,.17,8),METAL,.168,.48,.158);
+// Armband: full on the left arm, rear patch on the right (as in the back view)
+add(arms.L.sh,cyl(.089,.083,.08,24,true),RED,0,-.13,0,'arm');
+add(arms.R.sh,new THREE.CylinderGeometry(.089,.083,.08,16,1,true,PI*.75,PI*.65),RED,0,-.13,0,'arm');
+// Head: plain face, jaw, nose, ears and hair
+add(head,cyl(.048,.056,.09),SKIN,0,.01,0);
+add(head,loft([[.015,.035,.035,.035],[.04,.066,.068,.018],[.085,.084,.088,.006],[.14,.09,.095],[.185,.078,.085],[.21,.04,.045]]),SKIN);
+add(head,new THREE.ConeGeometry(.017,.05,8),SKIN,0,.092,.096);
+add(head,loft([[.07,.07,.05,-.045],[.11,.095,.085,-.022],[.17,.096,.092,-.018],[.205,.06,.065,-.01]]),HAIR);
+for(const s of [-1,1]){
+  add(head,new THREE.SphereGeometry(.024,12,10),SKIN,.09*s,.09,-.005).scale.x=.5;
+  add(head,box(.012,.07,.028),HAIR,.088*s,.12,.035);
+}
+const GEAR={
+  hood(){
+    // Sculpted C-shaped cowl hood that leaves the entire face completely open
+    const N=20, R=10, v=[], f=[];
+    // Arc sweeps from front-right (a=-0.62*PI) around the back (a=PI) to front-left (a=0.62*PI)
+    const rings=[
+      // [y, rx, rz, zOffset, frontGapRadians]
+      [-.035,.122,.118,-.010,.45],
+      [.025, .130,.128,-.012,.58],
+      [.095, .136,.138,-.010,.68],
+      [.165, .134,.142,-.008,.68],
+      [.225, .118,.134,-.005,.56],
+      [.268, .088,.112,-.002,.38],
+      [.295, .048,.075, .005,.18]
+    ];
+    for(let j=0;j<rings.length;j++){
+      const [y,rx,rz,zo,gap]=rings[j];
+      const a0=gap, a1=PI*2-gap;
+      for(let i=0;i<=N;i++){
+        const t=i/N;
+        const a=a0+(a1-a0)*t;
+        // Slight pointed peak at the top front edge
+        const peak=(j>=5)?sin(t*PI)*.016:0;
+        const x=sin(a)*rx;
+        const z=cos(a)*rz+zo+(j>=4 && Math.abs(x)<.06?.025:0);
+        v.push(x,y+peak,z);
+      }
+    }
+    const stride=N+1;
+    for(let j=0;j<rings.length-1;j++){
+      for(let i=0;i<N;i++){
+        const a=j*stride+i, b=a+1, c=a+stride, d=c+1;
+        f.push(a,b,c, b,d,c);
+      }
+    }
+    // Cap the top of the hood cleanly
+    const topCenter=v.length/3;
+    v.push(0,.308,-.012);
+    const lastRow=(rings.length-1)*stride;
+    for(let i=0;i<N;i++)f.push(lastRow+i,lastRow+i+1,topCenter);
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+    g.setIndex(f);
+    g.computeVertexNormals();
+    const hoodMesh=add(head,g,JACKET,0,0,0);
+    hoodMesh.material=hoodMesh.material.clone();
+    hoodMesh.material.side=THREE.DoubleSide;
+    // Draped hood collar/bunched fabric resting around the neck/back
+    add(head,loft([[-.04,.132,.128,-.015],[-.01,.126,.122,-.012],[.02,.118,.114,-.008]]),DARK);
+    // Clean thick rim framing the face opening
+    const rimPts=[
+      [-.055,-.02,.072],
+      [-.102,.05,.088],
+      [-.116,.135,.098],
+      [-.098,.215,.104],
+      [-.048,.272,.106],
+      [0,.296,.108],
+      [.048,.272,.106],
+      [.098,.215,.104],
+      [.116,.135,.098],
+      [.102,.05,.088],
+      [.055,-.02,.072]
+    ];
+    add(head,strip(rimPts,.019),JACKET);
+  },
+  herbpouch(){
+    const POUCH=0x7c744c,POUCH_DARK=0x5d5738,STRAP=0x6e5032,LEAF=0xb8d458,LEAF_DARK=0x88b042;
+    // Angled leather waist strap holding the herb pouch
+    add(hips,strip([[-.165,.05,.09],[-.05,.02,.138],[.10,-.02,.145],[.20,-.03,.055],[.145,-.02,-.125],[0,.01,-.145]],.018),STRAP);
+    // Helper to build a larger satchel pouch with a leaf emblem
+    const makePouch=(px,py,pz,ry,rz,scale=1)=>{
+      const g=node('herbPouch',hips,px,py,pz,THREE.Group);g.rotation.set(0,ry,rz);g.scale.setScalar(scale);
+      // Main rounded satchel body
+      add(g,box(.185,.21,.09,.32),POUCH,0,0,0);
+      // Top flap
+      add(g,box(.19,.096,.098,.35),POUCH_DARK,0,.066,.008).rotation.x=.08;
+      // Three-leaf botanical emblem on the front flap
+      const leaf=(lx,ly,lz,rz,sx,sy,col)=>{
+        const l=add(g,new THREE.SphereGeometry(.028,10,8),col,lx,ly,lz);
+        l.scale.set(sx,sy,.28);l.rotation.z=rz;
+      };
+      leaf(0,-.012,.052,0,.64,1.68,LEAF);
+      leaf(-.028,-.032,.05,.65,.56,1.28,LEAF_DARK);
+      leaf(.028,-.032,.05,-.65,.56,1.28,LEAF_DARK);
+    };
+    // Front-left hip herb pouch (visible in front and side views)
+    makePouch(.135,-.095,.13,.42,-.06,1.18);
+    // Back-left herb pouch (visible in back view)
+    makePouch(.095,-.09,-.145,PI-.32,.04,1.12);
+  }
+};
+WARDEN.gear.forEach(g=>GEAR[g]());
+
+// Tools (not counted in the character budget)
+const item=name=>node(name,spine,0,0,0,THREE.Group);
+const rifle=item('rifle'),axe=item('axe'),hose=item('hose'),crate=item('crate');
+add(rifle,box(.065,.09,.34),METAL,0,.02,.08,'item');
+add(rifle,box(.055,.1,.18),WOOD,0,-.005,-.17,'item');
+add(rifle,box(.07,.065,.17),WOOD,0,.015,.31,'item');
+add(rifle,cyl(.015,.015,.24),METAL,0,.035,.5,'item').rotation.x=PI/2;
+add(rifle,box(.035,.09,.045),METAL,0,-.055,-.01,'item');
+add(rifle,box(.025,.035,.08),METAL,0,.085,.05,'item');
+const mag=node('mag',rifle,0,-.085,.11,THREE.Group);
+add(mag,box(.04,.13,.065),PACK,0,0,0,'item');
+const flash=node('flash',rifle,0,.035,.68,THREE.Group);
+add(flash,new THREE.ConeGeometry(.06,.14,6),0xffb31a,0,0,0,'item').rotation.x=PI/2;
+add(axe,cyl(.02,.023,.62),WOOD,0,0,.2,'item').rotation.x=PI/2;
+add(axe,box(.04,.17,.09),METAL,0,-.06,.48,'item');
+add(hose,cyl(.035,.045,.34,8),0xc9a23a,0,.02,.12,'item').rotation.x=PI/2;
+const tube=new THREE.CatmullRomCurve3([V(0,.01,-.05),V(-.2,-.2,-.15),V(-.3,-.7,-.1),V(-.3,-1.05,-.5)]);
+add(hose,new THREE.TubeGeometry(tube,12,.03,6),0x4a4a45,0,0,0,'item');
+const water=add(hose,new THREE.ConeGeometry(.14,.8,8,1,true),0x7cc4f2,0,.02,.69,'item');
+water.rotation.x=-PI/2;water.children[0].visible=false;water.material.transparent=true;water.material.opacity=.5;water.material.side=THREE.DoubleSide;
+add(crate,box(.4,.28,.28),WOOD,0,0,0,'item');
+add(crate,box(.41,.05,.29),BOOT,0,0,0,'item');
+
+// Two-bone arm reach, in spine space
+const DOWN=V(0,-1,0);
+function reach(a,t){
+  const S=a.sh.position,d=t.clone().sub(S),L=min(max(d.length(),.08),.578);d.normalize();
+  const pole=V(.7*a.s,-.6,-.45);pole.addScaledVector(d,-pole.dot(d)).normalize();
+  const c=(L*L)/(2*.29*L), E=d.clone().multiplyScalar(.29*c).addScaledVector(pole,.29*Math.sqrt(1-c*c)).add(S);
+  a.sh.quaternion.setFromUnitVectors(DOWN,E.clone().sub(S).normalize());
+  const fore=S.clone().addScaledVector(d,L).sub(E).normalize();
+  a.el.quaternion.setFromUnitVectors(DOWN,fore).premultiply(a.sh.quaternion.clone().invert());
+}
+const smooth=x=>{x=min(max(x,0),1);return x*x*(3-2*x)};
+const show=(o,v)=>o.scale.setScalar(v?1:.0001);
+
+// name: [seconds, loops]
+const ANIMS={Idle:[3,1],Walk:[1.1,1],Run:[.7,1],Aim:[2.5,1],Fire:[.45,1],Reload:[2,1],Carry:[1.1,1],Chop:[1.3,1],Hose:[2,1],Revive:[.8,1],Fall:[1.6,0]};
+
+function pose(n,t,fp){
+  const p=t*PI*2;
+  hips.position.set(0,.95,0);hips.rotation.set(0,0,0);spine.rotation.set(0,0,0);head.rotation.set(0,0,0);
+  for(const k in legs){legs[k].th.rotation.set(0,0,.065*arms[k].s);legs[k].kn.rotation.set(0,0,0);}
+  [rifle,axe,hose,crate,flash].forEach(o=>{show(o,false);o.rotation.set(0,0,0)});
+  mag.position.y=-.085;
+  const L=V(.34,-.17,.03),R=V(-.34,-.17,.03);
+  const gun=(x,y,z,rx=0,ry=0,rz=0)=>{
+    show(rifle,true);rifle.position.set(x,y,z);rifle.rotation.set(rx,ry,rz);
+    R.set(0,-.05,-.01).applyEuler(rifle.rotation).add(rifle.position);
+    L.set(.02,-.04,.25).applyEuler(rifle.rotation).add(rifle.position);
+  };
+  if(n==='Idle'){spine.position.y=.08+sin(p)*.006;head.rotation.y=sin(p)*.12;L.y+=sin(p)*.008;R.y+=sin(p)*.008;}
+  else spine.position.y=.08;
+  if(n==='Walk'||n==='Run'||n==='Carry'){
+    const run=n==='Run',A=run?.85:.45,K=run?1.6:.85;
+    for(const [k,o] of [['L',0],['R',PI]]){
+      legs[k].th.rotation.x=-sin(p+o)*A-(run?.2:0);
+      legs[k].kn.rotation.x=max(0,cos(p+o))*K+.08;
+    }
+    hips.position.y=(run?.93:.94)+Math.abs(cos(p))*(run?.06:.025);
+    spine.rotation.x=run?.28:.04;
+    if(run){L.set(.29,.1-sin(p)*.08,.12-sin(p)*.24);R.set(-.29,.1+sin(p)*.08,.12+sin(p)*.24);}
+    else{L.z-=sin(p)*.2;R.z+=sin(p)*.2;}
+  }
+  if(n==='Carry'){spine.rotation.x=-.05;show(crate,true);crate.position.set(0,.09,.39);L.set(.22,.06,.35);R.set(-.22,.06,.35);}
+  if(n==='Aim'){gun(-.07,.36+sin(p)*.005,.23);head.rotation.x=.08;}
+  if(n==='Fire'){const r=exp(-t*7);gun(-.07,.36+r*.015,.23-r*.05,-r*.13);spine.rotation.x=-r*.05;show(flash,t<.18);}
+  if(n==='Reload'){
+    const k=smooth(t*5)*smooth((1-t)*5),m=t>.2&&t<.8?sin((t-.2)/.6*PI):0;
+    gun(-.09,.36-k*.14,.23,-k*.25,0,k*.4);
+    mag.position.y=-.085-m*.22;
+    const grab=V(.02,-.12,.11).applyEuler(rifle.rotation).add(rifle.position);grab.y-=m*.22;
+    L.lerp(grab,k);head.rotation.x=k*.3;
+  }
+  if(n==='Chop'){
+    const k=t<.6?smooth(t/.6):t<.75?1-smooth((t-.6)/.15):0;
+    show(axe,true);axe.position.set(-.09,.08+k*.47,.4-k*.22);axe.rotation.x=.75-k*2.3;
+    R.copy(axe.position);L.set(.04,0,.17).applyEuler(axe.rotation).add(axe.position);
+    spine.rotation.x=.45*(1-k);
+    legs.L.th.rotation.x=-.35;legs.L.kn.rotation.x=.4;legs.R.th.rotation.x=.2;legs.R.kn.rotation.x=.1;hips.position.y=.92;
+  }
+  if(n==='Hose'){
+    show(hose,true);hose.position.set(-.11,.08,.27);hose.rotation.set(.08,sin(p)*.25,0);
+    R.set(0,-.03,0).add(hose.position);L.set(.02,-.04,.22).applyEuler(hose.rotation).add(hose.position);
+    spine.rotation.y=sin(p)*.15;spine.rotation.x=.1;
+    water.scale.setScalar(1+sin(p*8)*.05);
+    legs.L.th.rotation.x=-.3;legs.L.kn.rotation.x=.3;legs.R.th.rotation.x=.2;hips.position.y=.93;
+  }
+  if(n==='Revive'){
+    const push=(1-cos(p))/2;
+    hips.position.y=.52;legs.L.th.rotation.x=-1.5;legs.L.kn.rotation.x=1.55;legs.R.kn.rotation.x=1.65;
+    spine.rotation.x=.6+push*.12;head.rotation.x=.25;
+    L.set(.045,.04-push*.1,.45);R.set(-.045,.02-push*.1,.45);
+  }
+  if(n==='Fall'){
+    const k=min(t/.7,1)**2, buckle=sin(min(t/.7,1)*PI);
+    hips.position.set(0,.95-k*.76,-k*.3);hips.rotation.x=-PI/2*k;
+    for(const g of Object.values(legs)){g.th.rotation.x=-buckle*.5;g.kn.rotation.x=buckle*.9;}
+    L.set(.34+k*.2,-.17+k*.3,.03);R.set(-.34-k*.2,-.17+k*.15,.03);head.rotation.y=k*.5;
+  }
+  // First person keeps the rifle in view when no tool is out
+  if(fp&&['Idle','Walk','Run'].includes(n)){
+    const b=sin(p*(n==='Idle'?1:2))*(n==='Run'?.03:.01);
+    gun(-.13,.22+b,.27,n==='Run'?.3:.05,n==='Run'?.6:.08);
+  }
+  reach(arms.L,L);reach(arms.R,R);
+}
+
+// Bake poses into AnimationClips so they export with the model
+const animated=[hips,spine,head,...Object.values(arms).flatMap(a=>[a.sh,a.el]),...Object.values(legs).flatMap(l=>[l.th,l.kn]),rifle,mag,flash,axe,hose,crate,water];
+water.name='water';
+function bake(n,fp){
+  const [dur]=ANIMS[n],N=40,times=[],data=animated.map(()=>({p:[],q:[],s:[]}));
+  for(let i=0;i<=N;i++){
+    times.push(i/N*dur);pose(n,i/N,fp);
+    animated.forEach((o,j)=>{data[j].p.push(...o.position);data[j].q.push(...o.quaternion.toArray());data[j].s.push(...o.scale);});
+  }
+  return new THREE.AnimationClip(n,dur,animated.flatMap((o,j)=>[
+    new THREE.VectorKeyframeTrack(o.name+'.position',times,data[j].p),
+    new THREE.QuaternionKeyframeTrack(o.name+'.quaternion',times,data[j].q),
+    new THREE.VectorKeyframeTrack(o.name+'.scale',times,data[j].s)]));
+}
+const clips=[false,true].map(fp=>Object.fromEntries(Object.keys(ANIMS).map(n=>[n,bake(n,fp)])));
+const mixer=new THREE.AnimationMixer(warden);
+let current,name='Idle',first=false,yaw=0,dist=4.2;
+// Call play('Walk'), play('Fire') etc. from your game
+function play(n){
+  name=n;const next=mixer.clipAction(clips[+first][n]);
+  next.reset();
+  if(!ANIMS[n][1]){next.setLoop(THREE.LoopOnce);next.clampWhenFinished=true;}
+  next.play();
+  if(current&&current!==next)current.crossFadeTo(next,.18,false);
+  current=next;mark();
+}
+
+const ui=document.getElementById('ui');
+function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;ui.appendChild(b);return b;}
+const animButtons=Object.keys(ANIMS).map(n=>button(n,()=>play(n)));
+[['Front',0],['Side',PI/2],['Back',PI]].forEach(([l,a])=>button(l,()=>{yaw=a;setView(false)}));
+const fpButton=button('First person',()=>setView(!first));
+button('Download .glb',()=>{
+  lines.forEach(l=>l.removeFromParent());
+  const toon=body.map(m=>m.material);
+  body.forEach(m=>m.material=new THREE.MeshStandardMaterial({color:m.material.color,roughness:1,side:m.material.side,transparent:m.material.transparent,opacity:m.material.opacity}));
+  const done=()=>body.forEach((m,i)=>{m.material=toon[i];m.add(lines[i]);});
+  new GLTFExporter().parse(warden,buf=>{
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf]));a.download='forager.glb';a.click();done();
+  },done,{binary:true,animations:Object.values(clips[0])});
+});
+function mark(){animButtons.forEach(b=>b.classList.toggle('on',b.textContent===name));fpButton.classList.toggle('on',first);}
+function setView(fp){
+  if(fp!==first){first=fp;mixer.stopAllAction();current=null;}
+  body.forEach(m=>m.visible=!first||m.userData.group!=='body');
+  shadow.visible=!first;camera.fov=first?70:30;resize();play(name);
+}
+function resize(){
+  renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);
+const el=renderer.domElement;
+el.onpointermove=e=>{if(e.buttons)yaw-=e.movementX*.01};
+el.onwheel=e=>{dist=min(max(dist+e.deltaY*.003,2),8)};
+
+const tris=body.filter(m=>m.userData.group!=='item').reduce((s,m)=>s+(m.geometry.index?m.geometry.index.count:m.geometry.attributes.position.count)/3,0);
+document.getElementById('info').textContent=tris+' triangles';
+setView(false);
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  mixer.update(min(clock.getDelta(),.05));
+  if(first){camera.position.set(0,1.62,-.04);camera.lookAt(0,1.25,.8);}
+  else{const d=dist*max(1,.8/camera.aspect);camera.position.set(sin(yaw)*d,1.1,cos(yaw)*d);camera.lookAt(0,.9,0);}
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>

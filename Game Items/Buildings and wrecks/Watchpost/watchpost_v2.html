@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Watchpost — Old Frontier Observation Tower</title>
+<style>
+  :root {
+    --ink: #231B17;
+    --timber: #4E3629;
+    --red: #8B2E2A;
+    --amber: #E0932F;
+    --ui-bg: rgba(255, 255, 255, 0.90);
+    --ui-border: rgba(35, 27, 23, 0.18);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #ffffff;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+  body.explore canvas { cursor: crosshair; }
+
+  /* Clean studio top-left header (skitter-v4 style) */
+  header {
+    position: fixed;
+    left: 16px;
+    top: 12px;
+    pointer-events: none;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--ui-border);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05);
+    transition: background 0.3s, color 0.3s, border-color 0.3s;
+  }
+  body.night header {
+    background: rgba(24, 32, 48, 0.82);
+    color: #f3f5f8;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    border-bottom: 3px solid var(--red);
+    padding-bottom: 3px;
+    display: inline-block;
+  }
+  header p {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+  }
+  .sub { font-weight: 600; color: var(--timber); }
+  body.night .sub { color: var(--amber); }
+  .stat-row {
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    opacity: 0.86;
+  }
+
+  /* Bearing Table Compass & Elevation HUD (top-right) */
+  #compass-hud {
+    position: fixed;
+    right: 16px;
+    top: 12px;
+    z-index: 10;
+    background: rgba(35, 27, 23, 0.88);
+    color: #f6f1e7;
+    border: 1.5px solid rgba(224, 147, 47, 0.65);
+    border-radius: 8px;
+    padding: 10px 14px;
+    min-width: 205px;
+    font-size: 12.5px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    display: none;
+  }
+  #compass-hud.open { display: block; }
+  .compass-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--amber);
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .compass-hdg {
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 2px;
+  }
+  .compass-elev {
+    font-size: 12px;
+    color: #d8cdb8;
+    margin-bottom: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .compass-list {
+    margin: 0;
+    padding: 6px 0 0;
+    list-style: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+  }
+  .compass-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .compass-close {
+    background: none;
+    border: none;
+    color: #ccc;
+    cursor: pointer;
+    font-size: 15px;
+    padding: 0 2px;
+  }
+  .compass-close:hover { color: #fff; }
+
+  /* Explore mode hint */
+  #explore-hint {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    background: rgba(35, 27, 23, 0.84);
+    color: #f7f3eb;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    pointer-events: none;
+    display: none;
+    white-space: nowrap;
+  }
+  body.explore #explore-hint { display: block; }
+
+  /* Reticle */
+  #reticle {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(35, 27, 23, 0.75);
+    pointer-events: none;
+    z-index: 9;
+    display: none;
+  }
+  body.explore #reticle { display: block; }
+
+  /* Spotting Scope Binocular Overlay */
+  #scope-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    display: none;
+    background: radial-gradient(circle at center, transparent 34%, rgba(16, 13, 11, 0.92) 60%);
+  }
+  #scope-overlay.active { display: block; }
+  #scope-overlay::before, #scope-overlay::after {
+    content: '';
+    position: absolute;
+    background: rgba(224, 147, 47, 0.55);
+  }
+  #scope-overlay::before {
+    left: 50%; top: 20%; bottom: 20%; width: 1px;
+  }
+  #scope-overlay::after {
+    top: 50%; left: 20%; right: 20%; height: 1px;
+  }
+  .scope-label {
+    position: absolute;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(35, 27, 23, 0.85);
+    color: var(--amber);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  /* Interaction Prompt Pill */
+  #prompt {
+    position: fixed;
+    left: 50%;
+    bottom: 66px;
+    transform: translateX(-50%) translateY(8px);
+    z-index: 12;
+    background: rgba(35, 27, 23, 0.92);
+    color: #fff;
+    border: 1.5px solid var(--amber);
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #prompt.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0);
+  }
+  #prompt .key {
+    background: var(--amber);
+    color: var(--ink);
+    font-weight: 800;
+    font-size: 11.5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 112px;
+    transform: translateX(-50%) translateY(6px);
+    z-index: 12;
+    background: rgba(35, 27, 23, 0.88);
+    color: #f7f3eb;
+    padding: 7px 14px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    max-width: 90vw;
+    text-align: center;
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Bottom studio nav bar (skitter-v4 style) */
+  nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: center;
+    z-index: 11;
+    pointer-events: none;
+  }
+  nav button {
+    pointer-events: auto;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 11px;
+    border: 1px solid #c2bbb5;
+    border-radius: 6px;
+    background: var(--ui-bg);
+    color: var(--ink);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: background 0.14s, border-color 0.14s, transform 0.1s;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.06);
+  }
+  nav button:hover { background: #fff; transform: translateY(-1px); }
+  nav button.view { background: rgba(236, 233, 230, 0.92); }
+  nav button.primary {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
+  }
+  nav button.primary:hover { background: #a43732; }
+  nav button.on {
+    background: var(--amber);
+    border-color: #c88022;
+    color: var(--ink);
+  }
+  body.night nav button {
+    background: rgba(30, 40, 60, 0.88);
+    color: #eef2f6;
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+  body.night nav button.view { background: rgba(40, 52, 76, 0.88); }
+  body.night nav button.on {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: var(--ink);
+  }
+
+  @media (max-width: 680px) {
+    header { left: 10px; top: 10px; padding: 8px 10px; }
+    h1 { font-size: 21px; }
+    header p { font-size: 11px; }
+    nav button { font-size: 11.5px; padding: 6px 8px; }
+    #explore-hint { display: none !important; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Watchpost</h1>
+  <p>
+    <span class="sub">Old Frontier Observation Tower</span><br>
+    12.0 m tall &middot; 4.0 &times; 4.0 m base &middot; Perimeter barrier<br>
+    <span class="stat-row" id="stats">Loading...</span><br>
+    <span class="stat-row">Scale ref: 1.80 m figure</span>
+  </p>
+</header>
+
+<div id="explore-hint">WASD / Arrows: Move &middot; Shift: Sprint &middot; Click/Drag: Look &middot; E: Interact &middot; Esc: Exit</div>
+<div id="reticle"></div>
+<div id="scope-overlay"><div class="scope-label">SPOTTING SCOPE &mdash; 3.5&times; ZOOM (PRESS E TO EXIT)</div></div>
+
+<div id="compass-hud">
+  <div class="compass-title">
+    <span>Bearing Table</span>
+    <button class="compass-close" id="compass-close" title="Close">&times;</button>
+  </div>
+  <div class="compass-hdg" id="compass-hdg">000&deg; N</div>
+  <div class="compass-elev" id="compass-elev">Elevation: 0.0 m</div>
+  <ul class="compass-list">
+    <li><span>North Pass</span><span>004&deg; N</span></li>
+    <li><span>East Timberline</span><span>092&deg; E</span></li>
+    <li><span>South Gate</span><span>180&deg; S</span></li>
+    <li><span>West Ridge</span><span>274&deg; W</span></li>
+  </ul>
+</div>
+
+<button id="prompt"><span class="key">E</span><span id="prompt-text">Interact</span></button>
+<div id="toast"></div>
+<nav id="nav"></nav>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================================
+// 1. RENDERER, PURE WHITE STUDIO SCENE & LIGHTING
+// ============================================================================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const DAY_BG = new THREE.Color('#ffffff');
+const NIGHT_BG = new THREE.Color('#1b2333');
+scene.background = DAY_BG.clone();
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 160);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 2.0;
+controls.maxDistance = 46;
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#7a7670', 1.85);
+const sun = new THREE.DirectionalLight('#fff8ee', 2.05);
+sun.position.set(14, 24, 16);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 16, bottom: -14, near: 2, far: 65 });
+sun.shadow.bias = -0.0004;
+scene.add(hemi, sun);
+
+// Pure white studio shadow-catching floor
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(70, 70),
+  new THREE.ShadowMaterial({ opacity: 0.16 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ============================================================================
+// 2. OLD FRONTIER FLAT-SHADED PALETTE (ZERO TEXTURES)
+// ============================================================================
+const flat = (hex, opts = {}) => new THREE.MeshStandardMaterial({
+  color: hex,
+  flatShading: true,
+  roughness: opts.roughness ?? 0.90,
+  metalness: opts.metalness ?? 0.04,
+  side: opts.double ? THREE.DoubleSide : THREE.FrontSide
+});
+
+const MAT = {
+  timber: flat('#4E3629', { roughness: 0.92 }),
+  timberMid: flat('#5D4334', { roughness: 0.90 }),
+  timberLight: flat('#6B4F3E', { roughness: 0.88 }),
+  red: flat('#8B2E2A', { roughness: 0.86 }),
+  flag: flat('#8B2E2A', { double: true, roughness: 0.86 }),
+  moss: flat('#5B6B3E', { roughness: 0.94 }),
+  iron: flat('#583B32', { roughness: 0.72, metalness: 0.22 }),
+  ironDark: flat('#3C2B26', { roughness: 0.68, metalness: 0.28 }),
+  stone: flat('#7A7670', { roughness: 0.94 }),
+  canvas: flat('#C2B295', { roughness: 0.92, double: true }),
+  stripeWhite: flat('#EAE4D7', { roughness: 0.88 }),
+  amberGlow: new THREE.MeshStandardMaterial({
+    color: '#E0932F',
+    emissive: '#E0932F',
+    emissiveIntensity: 1.75,
+    flatShading: true,
+    roughness: 0.35
+  }),
+  fireCore: new THREE.MeshStandardMaterial({
+    color: '#FFBF47',
+    emissive: '#E0932F',
+    emissiveIntensity: 2.2,
+    flatShading: true,
+    roughness: 0.3
+  }),
+  person: flat('#2E3238', { roughness: 0.86 }),
+  rulerInk: flat('#231B17', { roughness: 0.9 }),
+  rulerAccent: flat('#8B2E2A', { roughness: 0.85 })
+};
+
+const outlineMat = new THREE.LineBasicMaterial({ color: '#231B17' });
+
+// ============================================================================
+// 3. GEOMETRY, OUTLINE & INSTANCEDMESH HELPERS
+// ============================================================================
+let totalTris = 0;
+let instancedMeshCount = 0;
+let totalInstances = 0;
+const allOutlines = [];
+let outlinesVisible = true;
+
+function geoTris(geo) {
+  return geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+}
+
+function addPart(geo, mat, parent, opts = {}) {
+  const mesh = new THREE.Mesh(geo, mat);
+  if (opts.pos) mesh.position.set(...opts.pos);
+  if (opts.rot) mesh.rotation.set(...opts.rot);
+  if (opts.scale) mesh.scale.set(...opts.scale);
+  mesh.castShadow = opts.castShadow ?? true;
+  mesh.receiveShadow = opts.receiveShadow ?? true;
+  parent.add(mesh);
+
+  if (!opts.noCount) totalTris += geoTris(geo);
+
+  if (opts.outline !== false) {
+    const edges = new THREE.EdgesGeometry(geo, opts.edgeAngle ?? 24);
+    const line = new THREE.LineSegments(edges, outlineMat);
+    mesh.add(line);
+    allOutlines.push(line);
+  }
+  return mesh;
+}
+
+function addInstanced(geo, mat, matrices, parent, opts = {}) {
+  if (!matrices.length) return null;
+  const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+  inst.castShadow = opts.castShadow ?? true;
+  inst.receiveShadow = opts.receiveShadow ?? true;
+  matrices.forEach((m, i) => inst.setMatrixAt(i, m));
+  inst.instanceMatrix.needsUpdate = true;
+  parent.add(inst);
+
+  instancedMeshCount++;
+  totalInstances += matrices.length;
+  if (!opts.noCount) totalTris += geoTris(geo) * matrices.length;
+
+  if (opts.outline) {
+    const baseEdges = new THREE.EdgesGeometry(geo, opts.edgeAngle ?? 26);
+    const src = baseEdges.attributes.position.array;
+    const merged = new Float32Array(src.length * matrices.length);
+    const v = new THREE.Vector3();
+    let offset = 0;
+    for (const m of matrices) {
+      for (let i = 0; i < src.length; i += 3) {
+        v.set(src[i], src[i + 1], src[i + 2]).applyMatrix4(m);
+        merged[offset++] = v.x;
+        merged[offset++] = v.y;
+        merged[offset++] = v.z;
+      }
+    }
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(merged, 3));
+    const lines = new THREE.LineSegments(lineGeo, outlineMat);
+    parent.add(lines);
+    allOutlines.push(lines);
+  }
+  return inst;
+}
+
+function addBeam(a, b, w, d, mat, parent, opts = {}) {
+  const va = new THREE.Vector3(...a);
+  const vb = new THREE.Vector3(...b);
+  const dir = new THREE.Vector3().subVectors(vb, va);
+  const len = dir.length();
+  const mid = new THREE.Vector3().addVectors(va, vb).multiplyScalar(0.5);
+  const geo = new THREE.BoxGeometry(w, len, d);
+  const mesh = addPart(geo, mat, parent, opts);
+  mesh.position.copy(mid);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return mesh;
+}
+
+const dummy = new THREE.Object3D();
+function makeMat(pos, rot = [0, 0, 0], scale = [1, 1, 1]) {
+  dummy.position.set(...pos);
+  dummy.rotation.set(...rot);
+  dummy.scale.set(...scale);
+  dummy.updateMatrix();
+  return dummy.matrix.clone();
+}
+
+// Deterministic RNG for organic old-frontier variation
+let seed = 1337;
+const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+// ============================================================================
+// 4. INTERACTABLE REGISTRY (SOFT #E0932F AMBER HIGHLIGHT)
+// ============================================================================
+const interactables = [];
+const worldRoot = new THREE.Group();
+scene.add(worldRoot);
+
+function registerInteractable({ id, label, getLabel, group, anchor, radius = 2.6, onInteract }) {
+  const highlightLines = [];
+  const mats = new Set();
+
+  group.traverse(obj => {
+    if (obj.isMesh && obj.material) {
+      if (!obj.userData.uniqueMat) {
+        obj.material = obj.material.clone();
+        obj.userData.uniqueMat = true;
+      }
+      mats.add(obj.material);
+      const hlMat = new THREE.LineBasicMaterial({
+        color: '#E0932F',
+        transparent: true,
+        opacity: 0
+      });
+      const edges = new THREE.EdgesGeometry(obj.geometry, 24);
+      const line = new THREE.LineSegments(edges, hlMat);
+      line.scale.setScalar(1.016);
+      obj.add(line);
+      highlightLines.push(hlMat);
+      obj.userData.interactId = id;
+    }
+  });
+
+  const item = {
+    id,
+    label,
+    getLabel: getLabel || (() => label),
+    group,
+    anchor: new THREE.Vector3(...anchor),
+    radius,
+    onInteract,
+    mats: [...mats],
+    highlightLines,
+    glow: 0
+  };
+  interactables.push(item);
+  return item;
+}
+
+// ============================================================================
+// 5. DEFENSIVE PERIMETER BARRIER (11.6 m × 11.6 m PALISADE + SPIKES + BOOM GATE)
+// ============================================================================
+const barrierGroup = new THREE.Group();
+worldRoot.add(barrierGroup);
+
+const B_HALF = 5.8; // 11.6 m × 11.6 m compound
+const GATE_HALF = 1.4; // 2.8 m front entrance opening at z = +5.8
+
+const palisadeMatrices = [];
+const stakeMatrices = [];
+const rockMatrices = [];
+const mossMatrices = [];
+
+function addPalisadeRun(x0, z0, x1, z1, outX, outZ) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const count = Math.max(2, Math.round(len / 0.34));
+  const yaw = Math.atan2(outX, outZ);
+
+  for (let i = 0; i <= count; i++) {
+    const t = i / count;
+    const x = THREE.MathUtils.lerp(x0, x1, t);
+    const z = THREE.MathUtils.lerp(z0, z1, t);
+    const hScale = 0.88 + rand() * 0.28;
+    const tiltX = (rand() - 0.5) * 0.06;
+    const tiltZ = (rand() - 0.5) * 0.06;
+    palisadeMatrices.push(makeMat([x, 1.05 * hScale, z], [tiltX, rand() * Math.PI, tiltZ], [1, hScale, 1]));
+
+    // Outward-angled 45° anti-attack wooden stakes every 2nd log
+    if (i % 2 === 1 && i < count) {
+      const sx = x + outX * 0.42;
+      const sz = z + outZ * 0.42;
+      const sScale = 0.85 + rand() * 0.25;
+      dummy.position.set(sx, 0.44 * sScale, sz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.rotateX(0.76); // 45° outward angle
+      dummy.scale.set(1, sScale, 1);
+      dummy.updateMatrix();
+      stakeMatrices.push(dummy.matrix.clone());
+    }
+
+    // Occasional mossy stone base mounds along the outer perimeter
+    if (i % 5 === 2) {
+      const rScale = 0.65 + rand() * 0.55;
+      rockMatrices.push(makeMat([x + outX * 0.36, 0.22 * rScale, z + outZ * 0.36], [rand(), rand(), rand()], [rScale * 1.2, rScale * 0.75, rScale]));
+      mossMatrices.push(makeMat([x + outX * 0.28, 0.42 * rScale, z + outZ * 0.28], [0, rand() * 3, 0], [0.22, 0.14, 0.22]));
+    }
+  }
+
+  // Heavy horizontal reinforcement rails (upper & lower)
+  addBeam([x0, 0.65, z0], [x1, 0.65, z1], 0.14, 0.14, MAT.timberMid, barrierGroup);
+  addBeam([x0, 1.55, z0], [x1, 1.55, z1], 0.14, 0.14, MAT.timberMid, barrierGroup);
+}
+
+// 4 Perimeter sides (front split for 2.8 m gate)
+addPalisadeRun(-B_HALF, -B_HALF,  B_HALF, -B_HALF,  0, -1); // Back
+addPalisadeRun(-B_HALF,  B_HALF, -B_HALF, -B_HALF, -1,  0); // Left
+addPalisadeRun( B_HALF, -B_HALF,  B_HALF,  B_HALF,  1,  0); // Right
+addPalisadeRun(-B_HALF,  B_HALF, -GATE_HALF, B_HALF, 0,  1); // Front-Left
+addPalisadeRun( GATE_HALF, B_HALF, B_HALF, B_HALF,  0,  1); // Front-Right
+
+// Corner bastion posts & twin gate posts
+for (const [cx, cz] of [[-B_HALF, -B_HALF], [B_HALF, -B_HALF], [-B_HALF, B_HALF], [B_HALF, B_HALF]]) {
+  addPart(new THREE.CylinderGeometry(0.22, 0.26, 2.65, 6), MAT.timber, barrierGroup, { pos: [cx, 1.325, cz] });
+}
+for (const gx of [-GATE_HALF, GATE_HALF]) {
+  addPart(new THREE.CylinderGeometry(0.18, 0.22, 2.55, 6), MAT.timber, barrierGroup, { pos: [gx, 1.275, B_HALF] });
+  addPart(new THREE.BoxGeometry(0.42, 0.14, 0.42), MAT.iron, barrierGroup, { pos: [gx, 2.55, B_HALF] });
+}
+
+// Pointed palisade log geometry (cylinder + cone tip merged via lathe)
+const palisadeGeo = new THREE.CylinderGeometry(0.06, 0.15, 2.15, 5);
+addInstanced(palisadeGeo, MAT.timber, palisadeMatrices, barrierGroup, { outline: true });
+
+// Outward-angled anti-attack sharpened wooden stakes
+const stakeGeo = new THREE.ConeGeometry(0.085, 1.35, 5);
+addInstanced(stakeGeo, MAT.timberLight, stakeMatrices, barrierGroup, { outline: true });
+
+// Interactive Counterweighted Boom Barrier Gate
+const gateGroup = new THREE.Group();
+gateGroup.position.set(-GATE_HALF, 0, B_HALF);
+barrierGroup.add(gateGroup);
+
+// Iron pivot bracket on left gate post
+addPart(new THREE.BoxGeometry(0.26, 0.24, 0.26), MAT.iron, gateGroup, { pos: [0, 1.15, 0] });
+
+// Rotating boom arm pivot
+const gateArmPivot = new THREE.Group();
+gateArmPivot.position.set(0, 1.15, 0);
+gateGroup.add(gateArmPivot);
+
+// Main timber boom beam + red & off-white warning stripes
+addPart(new THREE.BoxGeometry(3.45, 0.14, 0.12), MAT.timberMid, gateArmPivot, { pos: [1.18, 0, 0] });
+for (let i = 0; i < 6; i++) {
+  const stripeMat = i % 2 === 0 ? MAT.red : MAT.stripeWhite;
+  addPart(new THREE.BoxGeometry(0.32, 0.155, 0.135), stripeMat, gateArmPivot, { pos: [0.35 + i * 0.42, 0, 0], outline: false });
+}
+// Wooden counterweight box on left tail
+addPart(new THREE.BoxGeometry(0.55, 0.36, 0.34), MAT.timber, gateArmPivot, { pos: [-0.62, -0.02, 0] });
+addPart(new THREE.BoxGeometry(0.58, 0.08, 0.37), MAT.iron, gateArmPivot, { pos: [-0.62, 0.10, 0], outline: false });
+
+// Catch fork on right gate post
+addPart(new THREE.BoxGeometry(0.14, 0.30, 0.22), MAT.iron, barrierGroup, { pos: [GATE_HALF - 0.12, 1.12, B_HALF] });
+
+let gateOpen = false;
+registerInteractable({
+  id: 'gate',
+  label: 'Open Barrier Gate',
+  getLabel: () => (gateOpen ? 'Close Barrier Gate' : 'Open Barrier Gate'),
+  group: gateGroup,
+  anchor: [0, 1.15, B_HALF],
+  radius: 2.8,
+  onInteract: () => toggleGate()
+});
+
+function toggleGate() {
+  gateOpen = !gateOpen;
+  gateBtn.textContent = gateOpen ? 'Gate: Open' : 'Gate: Closed';
+  gateBtn.classList.toggle('on', gateOpen);
+  playWoodCreak(gateOpen ? 220 : 165);
+  showToast(gateOpen ? 'Boom Barrier Gate raised — passage clear' : 'Boom Barrier Gate lowered — perimeter secured');
+}
+
+// ============================================================================
+// 6. OLD FRONTIER WATCHPOST TOWER (12.0 m TALL, 4.0 × 4.0 m BASE)
+// ============================================================================
+const towerRoot = new THREE.Group();
+worldRoot.add(towerRoot);
+const cutawayGroup = new THREE.Group();
+towerRoot.add(cutawayGroup);
+
+// --- 6.1 Four Tapered Stone Footings (InstancedMesh) ---
+const footingGeo = new THREE.CylinderGeometry(0.30, 0.44, 0.56, 4);
+footingGeo.rotateY(Math.PI / 4);
+const footingMatrices = [
+  [-1.82, 0.28, -1.82],
+  [ 1.82, 0.28, -1.82],
+  [-1.82, 0.28,  1.82],
+  [ 1.82, 0.28,  1.82]
+].map(p => makeMat(p));
+addInstanced(footingGeo, MAT.stone, footingMatrices, towerRoot, { outline: true });
+
+// --- 6.2 Four Tapered Corner Timber Posts (y = 0.50 to 7.60 m) ---
+const legBot = [[-1.80, 0.50, -1.80], [1.80, 0.50, -1.80], [-1.80, 0.50, 1.80], [1.80, 0.50, 1.80]];
+const legTop = [[-1.42, 7.60, -1.42], [1.42, 7.60, -1.42], [-1.42, 7.60, 1.42], [1.42, 7.60, 1.42]];
+for (let i = 0; i < 4; i++) {
+  addBeam(legBot[i], legTop[i], 0.30, 0.30, MAT.timber, towerRoot);
+}
+
+function legAt(idx, y) {
+  const t = (y - 0.50) / (7.60 - 0.50);
+  return [
+    THREE.MathUtils.lerp(legBot[idx][0], legTop[idx][0], t),
+    y,
+    THREE.MathUtils.lerp(legBot[idx][2], legTop[idx][2], t)
+  ];
+}
+
+// --- 6.3 Horizontal Stringers, 2 Tiers of X-Bracing & Rusted Iron Bolts ---
+const sidePairs = [[0, 1], [1, 3], [3, 2], [2, 0]];
+const tierY = [0.85, 4.15, 7.42];
+const boltMatrices = [];
+
+for (const y of tierY) {
+  for (const [a, b] of sidePairs) {
+    const pa = legAt(a, y), pb = legAt(b, y);
+    addBeam(pa, pb, 0.20, 0.20, MAT.timberMid, towerRoot);
+    const dir = new THREE.Vector3(pb[0] - pa[0], 0, pb[2] - pa[2]).normalize();
+    const nrm = new THREE.Vector3(-dir.z, 0, dir.x);
+    boltMatrices.push(
+      makeMat([pa[0] + nrm.x * 0.16, y, pa[2] + nrm.z * 0.16]),
+      makeMat([pb[0] + nrm.x * 0.16, y, pb[2] + nrm.z * 0.16])
+    );
+  }
+}
+
+for (let t = 0; t < 2; t++) {
+  const y0 = tierY[t] + 0.14;
+  const y1 = tierY[t + 1] - 0.14;
+  for (const [a, b] of sidePairs) {
+    addBeam(legAt(a, y0), legAt(b, y1), 0.16, 0.14, MAT.timber, towerRoot);
+    addBeam(legAt(b, y0), legAt(a, y1), 0.16, 0.14, MAT.timber, towerRoot);
+  }
+}
+
+// Climbing moss & vine tufts on tower posts
+for (let i = 0; i < 4; i++) {
+  for (let k = 0; k < 6; k++) {
+    const y = 0.65 + k * 1.1 + rand() * 0.5;
+    const p = legAt(i, y);
+    const s = 0.18 + rand() * 0.16;
+    mossMatrices.push(makeMat([p[0] + Math.sign(p[0]) * 0.16, y, p[2] + Math.sign(p[2]) * 0.16], [rand(), rand(), rand()], [s, s * 1.25, s]));
+  }
+}
+
+addInstanced(new THREE.BoxGeometry(0.07, 0.07, 0.07), MAT.iron, boltMatrices, towerRoot, { castShadow: false });
+
+// --- 6.4 Winding Exterior Wooden Stairs (3 Walkable Flights + 2 Corner Landings) ---
+const stairTreadMatrices = [];
+const balusterMatrices = [];
+
+function buildFlight(pStart, pEnd, steps, outNormal) {
+  const sx = pStart[0], sy = pStart[1], sz = pStart[2];
+  const ex = pEnd[0],   ey = pEnd[1],   ez = pEnd[2];
+  const isZ = Math.abs(ez - sz) > Math.abs(ex - sx);
+  const halfW = 0.44;
+
+  // Dual diagonal stair stringers
+  for (const s of [-halfW, halfW]) {
+    const a = isZ ? [sx + s, sy - 0.08, sz] : [sx, sy - 0.08, sz + s];
+    const b = isZ ? [ex + s, ey - 0.08, ez] : [ex, ey - 0.08, ez + s];
+    addBeam(a, b, 0.10, 0.18, MAT.timber, towerRoot);
+  }
+
+  // Outer handrail + instanced balusters
+  const railOff = halfW + 0.02;
+  const rA = [sx + outNormal[0] * railOff, sy + 0.96, sz + outNormal[1] * railOff];
+  const rB = [ex + outNormal[0] * railOff, ey + 0.96, ez + outNormal[1] * railOff];
+  addBeam(rA, rB, 0.08, 0.08, MAT.timberMid, towerRoot);
+
+  for (let i = 0; i <= steps; i++) {
+    const t = (i + 0.5) / (steps + 1);
+    const px = THREE.MathUtils.lerp(sx, ex, t);
+    const py = THREE.MathUtils.lerp(sy, ey, t);
+    const pz = THREE.MathUtils.lerp(sz, ez, t);
+    if (i < steps) {
+      stairTreadMatrices.push(makeMat([px, py, pz], [0, isZ ? 0 : Math.PI / 2, 0]));
+    }
+    if (i % 2 === 0) {
+      balusterMatrices.push(makeMat([px + outNormal[0] * railOff, py + 0.48, pz + outNormal[1] * railOff]));
+    }
+  }
+}
+
+// Flight 1 (Left side: z -1.35 -> +1.75, y 0.0 -> 2.60)
+buildFlight([-2.25, 0.0, -1.35], [-2.25, 2.60, 1.75], 11, [-1, 0]);
+// Landing 1 (Front-Left corner at y = 2.60)
+addPart(new THREE.BoxGeometry(1.06, 0.14, 1.06), MAT.timberLight, towerRoot, { pos: [-2.25, 2.55, 2.25] });
+addBeam(legAt(2, 1.45), [-2.65, 2.50, 2.65], 0.12, 0.12, MAT.timber, towerRoot);
+// Landing 1 outer handrails
+addPart(new THREE.BoxGeometry(0.08, 0.08, 1.06), MAT.timberMid, towerRoot, { pos: [-2.74, 3.56, 2.25] });
+addPart(new THREE.BoxGeometry(1.06, 0.08, 0.08), MAT.timberMid, towerRoot, { pos: [-2.25, 3.56, 2.74] });
+balusterMatrices.push(
+  makeMat([-2.74, 3.08, 2.74]), makeMat([-2.74, 3.08, 2.25]), makeMat([-2.25, 3.08, 2.74])
+);
+
+// Flight 2 (Front face: x -1.75 -> +1.75, y 2.60 -> 5.20)
+buildFlight([-1.75, 2.60, 2.25], [1.75, 5.20, 2.25], 12, [0, 1]);
+// Landing 2 (Front-Right corner at y = 5.20)
+addPart(new THREE.BoxGeometry(1.06, 0.14, 1.06), MAT.timberLight, towerRoot, { pos: [2.25, 5.15, 2.25] });
+addBeam(legAt(3, 4.05), [2.65, 5.10, 2.65], 0.12, 0.12, MAT.timber, towerRoot);
+addPart(new THREE.BoxGeometry(1.06, 0.08, 0.08), MAT.timberMid, towerRoot, { pos: [2.25, 6.16, 2.74] });
+addPart(new THREE.BoxGeometry(0.08, 0.08, 1.06), MAT.timberMid, towerRoot, { pos: [2.74, 6.16, 2.25] });
+balusterMatrices.push(
+  makeMat([2.74, 5.68, 2.74]), makeMat([2.25, 5.68, 2.74]), makeMat([2.74, 5.68, 2.25])
+);
+
+// Flight 3 (Right side: z +1.75 -> -1.05, y 5.20 -> 7.60 onto Observation Deck)
+buildFlight([2.25, 5.20, 1.75], [2.25, 7.60, -1.05], 10, [1, 0]);
+
+// Instanced stair treads
+addInstanced(new THREE.BoxGeometry(0.92, 0.06, 0.26), MAT.timberLight, stairTreadMatrices, towerRoot, { outline: true });
+
+// --- 6.5 Observation Deck (4.8 × 4.8 m at y = 7.60 m) & Perimeter Railings ---
+const DECK_Y = 7.60;
+const DECK_HALF = 2.40;
+
+// Perimeter fascia beams
+addPart(new THREE.BoxGeometry(4.88, 0.24, 0.16), MAT.timber, towerRoot, { pos: [0, DECK_Y - 0.12,  DECK_HALF] });
+addPart(new THREE.BoxGeometry(4.88, 0.24, 0.16), MAT.timber, towerRoot, { pos: [0, DECK_Y - 0.12, -DECK_HALF] });
+addPart(new THREE.BoxGeometry(0.16, 0.24, 4.68), MAT.timber, towerRoot, { pos: [-DECK_HALF, DECK_Y - 0.12, 0] });
+addPart(new THREE.BoxGeometry(0.16, 0.24, 4.68), MAT.timber, towerRoot, { pos: [ DECK_HALF, DECK_Y - 0.12, 0] });
+
+// Deck floorboards (InstancedMesh — 15 weathered planks)
+const plankGeo = new THREE.BoxGeometry(4.68, 0.08, 0.29);
+const plankMatrices = [];
+for (let i = 0; i < 15; i++) {
+  plankMatrices.push(makeMat([0, DECK_Y - 0.04, -2.24 + i * 0.32]));
+}
+addInstanced(plankGeo, MAT.timberLight, plankMatrices, towerRoot);
+
+// 8 Angled knee braces under deck overhang
+for (let i = 0; i < 4; i++) {
+  const pLow = legAt(i, 6.35);
+  const sx = Math.sign(pLow[0]), sz = Math.sign(pLow[2]);
+  addBeam(pLow, [sx * 2.30, DECK_Y - 0.16, pLow[2]], 0.14, 0.14, MAT.timber, towerRoot);
+  addBeam(pLow, [pLow[0], DECK_Y - 0.16, sz * 2.30], 0.14, 0.14, MAT.timber, towerRoot);
+}
+
+// Deck railings (with opening on Right side z ∈ [-1.75, -0.85] for Flight 3 arrival)
+const R_POS = 2.34;
+for (const y of [DECK_Y + 0.96, DECK_Y + 0.48]) {
+  addPart(new THREE.BoxGeometry(4.78, 0.09, 0.10), MAT.timberMid, towerRoot, { pos: [0, y, -R_POS] });
+  addPart(new THREE.BoxGeometry(4.78, 0.09, 0.10), MAT.timberMid, towerRoot, { pos: [0, y,  R_POS] });
+  addPart(new THREE.BoxGeometry(0.10, 0.09, 4.78), MAT.timberMid, towerRoot, { pos: [-R_POS, y, 0] });
+  // Right side split for stair arrival
+  addPart(new THREE.BoxGeometry(0.10, 0.09, 3.24), MAT.timberMid, towerRoot, { pos: [ R_POS, y,  0.76] });
+  addPart(new THREE.BoxGeometry(0.10, 0.09, 0.68), MAT.timberMid, towerRoot, { pos: [ R_POS, y, -2.04] });
+}
+
+const deckPosts = [
+  [-R_POS, -R_POS], [R_POS, -R_POS], [-R_POS, R_POS], [R_POS, R_POS],
+  [-1.2, -R_POS], [0, -R_POS], [1.2, -R_POS],
+  [-1.2,  R_POS], [0,  R_POS], [1.2,  R_POS],
+  [-R_POS, -1.2], [-R_POS, 0], [-R_POS, 1.2],
+  [ R_POS, -1.72], [R_POS, -0.85], [R_POS, 0.25], [R_POS, 1.3]
+];
+for (const [x, z] of deckPosts) {
+  balusterMatrices.push(makeMat([x, DECK_Y + 0.48, z]));
+}
+addInstanced(new THREE.BoxGeometry(0.09, 0.96, 0.09), MAT.timber, balusterMatrices, towerRoot, { outline: true });
+
+// --- 6.6 Square Cabin (3.2 × 3.2 m, y = 7.60 to 9.75 m, windows on all 4 sides) ---
+// Left Wall (-x at x = -1.60) — always visible
+addPart(new THREE.BoxGeometry(0.16, 0.95, 3.20), MAT.timberMid, towerRoot, { pos: [-1.60, DECK_Y + 0.475, 0] });
+addPart(new THREE.BoxGeometry(0.16, 0.36, 3.20), MAT.timberMid, towerRoot, { pos: [-1.60, DECK_Y + 1.97, 0] });
+addPart(new THREE.BoxGeometry(0.18, 0.84, 0.36), MAT.timber, towerRoot, { pos: [-1.60, DECK_Y + 1.37, -1.42] });
+addPart(new THREE.BoxGeometry(0.18, 0.84, 0.24), MAT.timber, towerRoot, { pos: [-1.60, DECK_Y + 1.37,  0.00] });
+addPart(new THREE.BoxGeometry(0.18, 0.84, 0.36), MAT.timber, towerRoot, { pos: [-1.60, DECK_Y + 1.37,  1.42] });
+
+// Back Wall (-z at z = -1.60) — always visible
+addPart(new THREE.BoxGeometry(3.20, 0.95, 0.16), MAT.timberMid, towerRoot, { pos: [0, DECK_Y + 0.475, -1.60] });
+addPart(new THREE.BoxGeometry(3.20, 0.36, 0.16), MAT.timberMid, towerRoot, { pos: [0, DECK_Y + 1.97, -1.60] });
+addPart(new THREE.BoxGeometry(0.36, 0.84, 0.18), MAT.timber, towerRoot, { pos: [-1.42, DECK_Y + 1.37, -1.60] });
+addPart(new THREE.BoxGeometry(0.24, 0.84, 0.18), MAT.timber, towerRoot, { pos: [ 0.00, DECK_Y + 1.37, -1.60] });
+addPart(new THREE.BoxGeometry(0.36, 0.84, 0.18), MAT.timber, towerRoot, { pos: [ 1.42, DECK_Y + 1.37, -1.60] });
+
+// Right Wall (+x at x = 1.60) — in cutawayGroup, wide lookout window above bed
+addPart(new THREE.BoxGeometry(0.16, 0.95, 3.20), MAT.timberMid, cutawayGroup, { pos: [1.60, DECK_Y + 0.475, 0] });
+addPart(new THREE.BoxGeometry(0.16, 0.36, 3.20), MAT.timberMid, cutawayGroup, { pos: [1.60, DECK_Y + 1.97, 0] });
+addPart(new THREE.BoxGeometry(0.18, 0.84, 0.56), MAT.timber, cutawayGroup, { pos: [1.60, DECK_Y + 1.37, -1.32] });
+addPart(new THREE.BoxGeometry(0.18, 0.84, 0.56), MAT.timber, cutawayGroup, { pos: [1.60, DECK_Y + 1.37,  1.32] });
+
+// Front Wall (+z at z = 1.60) — in cutawayGroup, open 0.94 m doorway + flanking windows
+addPart(new THREE.BoxGeometry(1.13, 0.95, 0.16), MAT.timberMid, cutawayGroup, { pos: [-1.035, DECK_Y + 0.475, 1.60] });
+addPart(new THREE.BoxGeometry(1.13, 0.95, 0.16), MAT.timberMid, cutawayGroup, { pos: [ 1.035, DECK_Y + 0.475, 1.60] });
+addPart(new THREE.BoxGeometry(3.20, 0.36, 0.16), MAT.timberMid, cutawayGroup, { pos: [0, DECK_Y + 1.97, 1.60] });
+addPart(new THREE.BoxGeometry(0.20, 0.84, 0.18), MAT.timber, cutawayGroup, { pos: [-0.57, DECK_Y + 1.37, 1.60] });
+addPart(new THREE.BoxGeometry(0.20, 0.84, 0.18), MAT.timber, cutawayGroup, { pos: [ 0.57, DECK_Y + 1.37, 1.60] });
+addPart(new THREE.BoxGeometry(0.24, 0.84, 0.18), MAT.timber, cutawayGroup, { pos: [-1.48, DECK_Y + 1.37, 1.60] });
+addPart(new THREE.BoxGeometry(0.24, 0.84, 0.18), MAT.timber, cutawayGroup, { pos: [ 1.48, DECK_Y + 1.37, 1.60] });
+
+// --- 6.7 Weathered Shingle Pyramidal Roof, 4 Corner Lanterns & Tattered Red Flag (to 12.0 m) ---
+// Tiered low-poly wood-shingle pyramid (y = 9.72 to 10.92 m)
+const roofBaseR = 4.68 / Math.SQRT2;
+const roofLower = new THREE.ConeGeometry(roofBaseR, 0.52, 4);
+roofLower.rotateY(Math.PI / 4);
+addPart(roofLower, MAT.timberMid, cutawayGroup, { pos: [0, 9.98, 0] });
+
+const roofUpper = new THREE.ConeGeometry(roofBaseR * 0.72, 0.84, 4);
+roofUpper.rotateY(Math.PI / 4);
+addPart(roofUpper, MAT.timberLight, cutawayGroup, { pos: [0, 10.50, 0] });
+
+// Eave fascia & 4 hip ridges
+addPart(new THREE.BoxGeometry(4.72, 0.10, 4.72), MAT.timber, cutawayGroup, { pos: [0, 9.70, 0] });
+for (const [cx, cz] of [[-2.34, -2.34], [2.34, -2.34], [2.34, 2.34], [-2.34, 2.34]]) {
+  addBeam([0, 10.94, 0], [cx, 9.72, cz], 0.09, 0.09, MAT.timber, cutawayGroup, { outline: false });
+}
+
+// Wooden flagpole reaching exactly y = 12.00 m
+addPart(new THREE.CylinderGeometry(0.035, 0.045, 1.08, 6), MAT.timber, cutawayGroup, { pos: [0, 11.44, 0] });
+addPart(new THREE.OctahedronGeometry(0.06, 0), MAT.iron, cutawayGroup, { pos: [0, 11.97, 0] });
+
+// Tattered weathered-red team flag (ripples in wind)
+const flagGeo = new THREE.PlaneGeometry(1.22, 0.54, 5, 2);
+flagGeo.translate(0.61, 0, 0);
+// Tatter the trailing edge slightly
+const fPos = flagGeo.attributes.position;
+for (let i = 0; i < fPos.count; i++) {
+  const x = fPos.getX(i), y = fPos.getY(i);
+  if (x > 1.05 && Math.abs(y) < 0.1) fPos.setX(i, x - 0.18);
+  if (x > 1.05 && y < -0.1) fPos.setY(i, y + 0.06);
+}
+const flagBasePos = new Float32Array(flagGeo.attributes.position.array);
+const flagMesh = addPart(flagGeo, MAT.flag, cutawayGroup, { pos: [0.03, 11.62, 0], outline: false });
+const flagOutline = new THREE.LineSegments(new THREE.EdgesGeometry(flagGeo, 10), outlineMat);
+flagMesh.add(flagOutline);
+allOutlines.push(flagOutline);
+
+// Helper to build a Vintage Oil Lantern
+const lanternLights = [];
+const lanternCores = [];
+function buildLantern(parent, pos, withLight = true) {
+  const g = new THREE.Group();
+  g.position.set(...pos);
+  parent.add(g);
+  addPart(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 5), MAT.iron, g, { pos: [0, 0.18, 0], outline: false });
+  addPart(new THREE.ConeGeometry(0.13, 0.10, 6), MAT.ironDark, g, { pos: [0, 0.08, 0] });
+  addPart(new THREE.CylinderGeometry(0.10, 0.11, 0.05, 6), MAT.ironDark, g, { pos: [0, -0.14, 0] });
+  const core = addPart(new THREE.CylinderGeometry(0.075, 0.07, 0.17, 6), MAT.amberGlow.clone(), g, { pos: [0, -0.03, 0], castShadow: false });
+  lanternCores.push(core);
+  if (withLight) {
+    const l = new THREE.PointLight('#E0932F', 3.4, 9.0, 1.6);
+    l.position.set(0, -0.05, 0);
+    g.add(l);
+    lanternLights.push(l);
+  }
+  return g;
+}
+
+// 4 Hanging Vintage Oil Lanterns at roof eave corners
+for (const [lx, lz] of [[-2.18, -2.18], [2.18, -2.18], [-2.18, 2.18], [2.18, 2.18]]) {
+  buildLantern(cutawayGroup, [lx, 9.40, lz], lx > 0 && lz > 0); // 1 exterior light + glowing cores on all 4
+}
+
+// ============================================================================
+// 7. BASE CAMP SETUP (INSIDE DEFENSIVE BARRIER)
+// ============================================================================
+const campGroup = new THREE.Group();
+worldRoot.add(campGroup);
+
+// --- 7.1 Weathered Canvas A-Frame Tent (tucked at back-left) ---
+const tentGroup = new THREE.Group();
+tentGroup.position.set(-2.55, 0, -2.95);
+tentGroup.rotation.y = 0.55;
+campGroup.add(tentGroup);
+const tentPrism = new THREE.CylinderGeometry(0.02, 1.35, 2.25, 3);
+tentPrism.rotateZ(Math.PI / 2);
+tentPrism.scale(1, 0.78, 1);
+addPart(tentPrism, MAT.canvas, tentGroup, { pos: [0, 0.62, 0] });
+addPart(new THREE.CylinderGeometry(0.035, 0.035, 1.48, 5), MAT.timber, tentGroup, { pos: [-1.14, 0.74, 0], outline: false });
+addPart(new THREE.CylinderGeometry(0.035, 0.035, 1.48, 5), MAT.timber, tentGroup, { pos: [ 1.14, 0.74, 0], outline: false });
+
+// --- 7.2 Stone-Ring Campfire + Rusted Iron Tripod & Kettle (Interactable) ---
+const fireGroup = new THREE.Group();
+fireGroup.position.set(0.15, 0, 3.25);
+campGroup.add(fireGroup);
+
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  rockMatrices.push(makeMat([0.15 + Math.cos(a) * 0.52, 0.11, 3.25 + Math.sin(a) * 0.52], [rand(), rand(), rand()], [0.28, 0.20, 0.24]));
+}
+// Crossed firewood logs in pit
+addPart(new THREE.CylinderGeometry(0.06, 0.07, 0.76, 5), MAT.timber, fireGroup, { pos: [0, 0.08, 0], rot: [0, 0.3, Math.PI / 2] });
+addPart(new THREE.CylinderGeometry(0.06, 0.07, 0.76, 5), MAT.timber, fireGroup, { pos: [0, 0.12, 0], rot: [0, -0.8, Math.PI / 2] });
+
+// Rusted iron tripod & suspended kettle
+for (let i = 0; i < 3; i++) {
+  const a = (i / 3) * Math.PI * 2 + 0.4;
+  addBeam([Math.cos(a) * 0.66, 0, Math.sin(a) * 0.66], [0, 1.28, 0], 0.045, 0.045, MAT.ironDark, fireGroup);
+}
+addPart(new THREE.SphereGeometry(0.20, 6, 5), MAT.ironDark, fireGroup, { pos: [0, 0.58, 0] });
+addPart(new THREE.CylinderGeometry(0.015, 0.015, 0.52, 4), MAT.iron, fireGroup, { pos: [0, 0.96, 0], outline: false });
+
+// Animated low-poly flame cones + warm point light
+const flames = [];
+for (let i = 0; i < 3; i++) {
+  const f = addPart(new THREE.ConeGeometry(0.15 - i * 0.03, 0.42 - i * 0.06, 5), MAT.fireCore.clone(), fireGroup, {
+    pos: [(i - 1) * 0.08, 0.24, (i % 2 - 0.5) * 0.06],
+    castShadow: false,
+    outline: false
+  });
+  flames.push(f);
+}
+const fireLight = new THREE.PointLight('#E0932F', 4.2, 8.5, 1.6);
+fireLight.position.set(0, 0.48, 0);
+fireGroup.add(fireLight);
+
+let fireOn = true;
+registerInteractable({
+  id: 'campfire',
+  label: 'Stoke / Toggle Campfire',
+  getLabel: () => (fireOn ? 'Douse Campfire' : 'Light Campfire'),
+  group: fireGroup,
+  anchor: [0.15, 0.5, 3.25],
+  radius: 2.4,
+  onInteract: () => {
+    fireOn = !fireOn;
+    fireLight.visible = fireOn;
+    flames.forEach(f => f.visible = fireOn);
+    playClick(fireOn ? 480 : 210);
+    showToast(fireOn ? 'Campfire stoked — kettle warming' : 'Campfire doused');
+  }
+});
+
+// --- 7.3 Stacked Supply Crates & Tripod Spotting Scope (Interactable) ---
+addPart(new THREE.BoxGeometry(0.76, 0.54, 0.56), MAT.timberMid, campGroup, { pos: [2.75, 0.27, 2.20], rot: [0, -0.35, 0] });
+addPart(new THREE.BoxGeometry(0.52, 0.42, 0.46), MAT.timberLight, campGroup, { pos: [2.70, 0.75, 2.18], rot: [0, 0.25, 0] });
+
+const scopeGroup = new THREE.Group();
+scopeGroup.position.set(3.25, 0, 3.05);
+scopeGroup.rotation.y = 0.35;
+campGroup.add(scopeGroup);
+for (let i = 0; i < 3; i++) {
+  const a = (i / 3) * Math.PI * 2;
+  addBeam([Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36], [0, 1.24, 0], 0.04, 0.04, MAT.timber, scopeGroup);
+}
+addPart(new THREE.CylinderGeometry(0.065, 0.045, 0.68, 6), MAT.ironDark, scopeGroup, { pos: [0, 1.32, 0.04], rot: [Math.PI / 2 - 0.08, 0, 0] });
+addPart(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 6), MAT.amberGlow, scopeGroup, { pos: [0, 1.35, 0.38], rot: [Math.PI / 2 - 0.08, 0, 0], outline: false });
+
+let scopeActive = false;
+registerInteractable({
+  id: 'scope',
+  label: 'Use Spotting Scope',
+  getLabel: () => (scopeActive ? 'Exit Spotting Scope' : 'Use Spotting Scope'),
+  group: scopeGroup,
+  anchor: [3.25, 1.25, 3.05],
+  radius: 2.2,
+  onInteract: () => {
+    scopeActive = !scopeActive;
+    document.getElementById('scope-overlay').classList.toggle('active', scopeActive);
+    camera.fov = scopeActive ? 14 : 40;
+    camera.updateProjectionMatrix();
+    playClick(scopeActive ? 680 : 340);
+    showToast(scopeActive ? 'Spotting Scope active (3.5× zoom)' : 'Spotting Scope closed');
+  }
+});
+
+// Instanced perimeter & campfire rocks + moss tufts
+addInstanced(new THREE.DodecahedronGeometry(0.55, 0), MAT.stone, rockMatrices, worldRoot, { outline: true });
+addInstanced(new THREE.DodecahedronGeometry(0.65, 0), MAT.moss, mossMatrices, worldRoot, { castShadow: false });
+
+// ============================================================================
+// 8. CABIN INTERIOR PROPS (ALL REFERENCE SHEET ITEMS)
+// ============================================================================
+// --- 8.1 Bearing Table + Parchment Map + Compass + Tin Mug + Round Stool ---
+const tableGroup = new THREE.Group();
+tableGroup.position.set(-0.98, DECK_Y, 0.10);
+towerRoot.add(tableGroup);
+addPart(new THREE.BoxGeometry(0.82, 0.08, 1.28), MAT.timberLight, tableGroup, { pos: [0, 0.78, 0] });
+for (const [lx, lz] of [[-0.33, -0.54], [0.33, -0.54], [-0.33, 0.54], [0.33, 0.54]]) {
+  addPart(new THREE.BoxGeometry(0.08, 0.76, 0.08), MAT.timber, tableGroup, { pos: [lx, 0.38, lz] });
+}
+addPart(new THREE.BoxGeometry(0.54, 0.015, 0.66), MAT.canvas, tableGroup, { pos: [0.05, 0.83, 0.16], rot: [0, 0.08, 0] });
+addPart(new THREE.CylinderGeometry(0.07, 0.075, 0.025, 8), MAT.amberGlow, tableGroup, { pos: [0.16, 0.845, 0.34], outline: false });
+addPart(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 6), MAT.iron, tableGroup, { pos: [-0.14, 0.865, 0.46] }); // tin mug
+// Wooden round stool
+addPart(new THREE.CylinderGeometry(0.20, 0.20, 0.05, 7), MAT.timberLight, tableGroup, { pos: [0.64, 0.46, 0.16] });
+addPart(new THREE.CylinderGeometry(0.04, 0.05, 0.45, 5), MAT.timber, tableGroup, { pos: [0.64, 0.225, 0.16] });
+
+registerInteractable({
+  id: 'table',
+  label: 'Check Bearing Table',
+  group: tableGroup,
+  anchor: [-0.98, DECK_Y + 0.85, 0.10],
+  radius: 2.0,
+  onInteract: () => {
+    const hud = document.getElementById('compass-hud');
+    const open = hud.classList.toggle('open');
+    playClick(520);
+    showToast(open ? 'Bearing Table opened — live compass & elevation active' : 'Bearing Table closed');
+  }
+});
+
+// --- 8.2 Field Radio (on bearing table) ---
+const radioGroup = new THREE.Group();
+radioGroup.position.set(-1.08, DECK_Y + 0.82, -0.34);
+radioGroup.rotation.y = 0.26;
+towerRoot.add(radioGroup);
+addPart(new THREE.BoxGeometry(0.34, 0.24, 0.17), MAT.ironDark, radioGroup, { pos: [0, 0.12, 0] });
+addPart(new THREE.BoxGeometry(0.14, 0.12, 0.02), MAT.stone, radioGroup, { pos: [-0.07, 0.12, 0.09] });
+const radioDial = addPart(new THREE.BoxGeometry(0.09, 0.06, 0.02), MAT.amberGlow.clone(), radioGroup, { pos: [0.08, 0.15, 0.09], outline: false });
+addPart(new THREE.CylinderGeometry(0.008, 0.012, 0.52, 5), MAT.iron, radioGroup, { pos: [0.12, 0.48, -0.02], outline: false });
+
+let radioOn = false;
+registerInteractable({
+  id: 'radio',
+  label: 'Use Field Radio',
+  getLabel: () => (radioOn ? 'Turn Off Field Radio' : 'Use Field Radio'),
+  group: radioGroup,
+  anchor: [-1.08, DECK_Y + 0.95, -0.34],
+  radius: 2.0,
+  onInteract: () => {
+    radioOn = !radioOn;
+    playRadioDispatch(radioOn);
+    showToast(radioOn ? 'Radio ON — "Frontier Post 7: Perimeter holds. Over."' : 'Field Radio powered off');
+  }
+});
+
+// --- 8.3 Iron-Bound Storage Box (hinged lid + supplies) ---
+const boxGroup = new THREE.Group();
+boxGroup.position.set(-0.92, DECK_Y, -1.14);
+towerRoot.add(boxGroup);
+addPart(new THREE.BoxGeometry(0.72, 0.40, 0.48), MAT.timber, boxGroup, { pos: [0, 0.20, 0] });
+addPart(new THREE.BoxGeometry(0.08, 0.42, 0.50), MAT.iron, boxGroup, { pos: [-0.24, 0.20, 0], outline: false });
+addPart(new THREE.BoxGeometry(0.08, 0.42, 0.50), MAT.iron, boxGroup, { pos: [ 0.24, 0.20, 0], outline: false });
+// Supplies inside
+addPart(new THREE.BoxGeometry(0.18, 0.12, 0.14), MAT.red, boxGroup, { pos: [-0.15, 0.28, 0], outline: false });
+addPart(new THREE.CylinderGeometry(0.035, 0.035, 0.20, 6), MAT.amberGlow, boxGroup, { pos: [0.10, 0.28, -0.04], rot: [0, 0, Math.PI / 2], outline: false });
+
+const boxLidPivot = new THREE.Group();
+boxLidPivot.position.set(0, 0.40, -0.24);
+boxGroup.add(boxLidPivot);
+addPart(new THREE.BoxGeometry(0.74, 0.10, 0.50), MAT.timberMid, boxLidPivot, { pos: [0, 0.05, 0.24] });
+addPart(new THREE.BoxGeometry(0.10, 0.11, 0.52), MAT.iron, boxLidPivot, { pos: [-0.24, 0.05, 0.24], outline: false });
+addPart(new THREE.BoxGeometry(0.10, 0.11, 0.52), MAT.iron, boxLidPivot, { pos: [ 0.24, 0.05, 0.24], outline: false });
+
+let boxOpen = false;
+registerInteractable({
+  id: 'storage',
+  label: 'Open Storage Box',
+  getLabel: () => (boxOpen ? 'Close Storage Box' : 'Open Storage Box'),
+  group: boxGroup,
+  anchor: [-0.92, DECK_Y + 0.35, -1.14],
+  radius: 2.0,
+  onInteract: () => {
+    boxOpen = !boxOpen;
+    playWoodCreak(boxOpen ? 290 : 195);
+    showToast(boxOpen ? 'Iron-Bound Chest opened — Flares & Med-Kit' : 'Iron-Bound Chest latched');
+  }
+});
+
+// --- 8.4 Adventurer's Camp Bed (moss mattress, weathered-red blanket, supply box under) ---
+const bedGroup = new THREE.Group();
+bedGroup.position.set(0.96, DECK_Y, -0.24);
+towerRoot.add(bedGroup);
+addPart(new THREE.BoxGeometry(0.88, 0.12, 1.88), MAT.timber, bedGroup, { pos: [0, 0.28, 0] });
+addPart(new THREE.BoxGeometry(0.90, 0.58, 0.08), MAT.timberMid, bedGroup, { pos: [0, 0.38, -0.92] });
+addPart(new THREE.BoxGeometry(0.90, 0.42, 0.08), MAT.timberMid, bedGroup, { pos: [0, 0.30,  0.92] });
+addPart(new THREE.BoxGeometry(0.78, 0.16, 1.72), MAT.moss, bedGroup, { pos: [0, 0.42, 0] });
+addPart(new THREE.BoxGeometry(0.80, 0.10, 0.96), MAT.red, bedGroup, { pos: [0, 0.48, 0.30] }); // red blanket
+addPart(new THREE.BoxGeometry(0.58, 0.12, 0.32), MAT.canvas, bedGroup, { pos: [0, 0.54, -0.62] }); // pillow
+addPart(new THREE.BoxGeometry(0.36, 0.18, 0.28), MAT.moss, bedGroup, { pos: [-0.14, 0.09, 0.18] }); // under-bed supply box
+
+registerInteractable({
+  id: 'bed',
+  label: 'Rest (Toggle Day/Night)',
+  group: bedGroup,
+  anchor: [0.96, DECK_Y + 0.45, -0.24],
+  radius: 2.1,
+  onInteract: () => {
+    setNight(!nightMode);
+    playClick(380);
+    showToast(nightMode ? 'Rested until nightfall — Lantern watch active' : 'Rested until morning — Studio daylight');
+  }
+});
+
+// --- 8.5 Interior Hanging Vintage Oil Lantern (Interactable — toggles all lanterns) ---
+const interiorLantern = buildLantern(towerRoot, [-1.18, DECK_Y + 1.62, -1.18], true);
+let lanternsOn = true;
+registerInteractable({
+  id: 'lantern',
+  label: 'Toggle Oil Lanterns',
+  getLabel: () => (lanternsOn ? 'Extinguish Lanterns' : 'Light Oil Lanterns'),
+  group: interiorLantern,
+  anchor: [-1.18, DECK_Y + 1.50, -1.18],
+  radius: 2.2,
+  onInteract: () => {
+    lanternsOn = !lanternsOn;
+    lanternLights.forEach(l => l.visible = lanternsOn);
+    lanternCores.forEach(c => c.material.emissiveIntensity = lanternsOn ? 1.75 : 0.0);
+    playClick(lanternsOn ? 620 : 260);
+    showToast(lanternsOn ? 'Vintage Oil Lanterns lit' : 'Vintage Oil Lanterns extinguished');
+  }
+});
+
+// --- 8.6 Frontier Clutter: Instanced Firewood Logs, Chopping Stump + Hatchet, Coiled Rope ---
+const firewoodMatrices = [];
+for (let row = 0; row < 3; row++) {
+  for (let col = 0; col < 3 - row; col++) {
+    firewoodMatrices.push(makeMat(
+      [0.86 + col * 0.12 + row * 0.06, DECK_Y + 0.06 + row * 0.10, 1.05],
+      [0, 0.1, Math.PI / 2]
+    ));
+  }
+}
+addInstanced(new THREE.CylinderGeometry(0.055, 0.055, 0.48, 5), MAT.timberMid, firewoodMatrices, towerRoot, { outline: true });
+
+// Chopping stump + embedded hatchet
+addPart(new THREE.CylinderGeometry(0.18, 0.21, 0.34, 7), MAT.timber, towerRoot, { pos: [0.35, DECK_Y + 0.17, 1.06] });
+addPart(new THREE.BoxGeometry(0.04, 0.24, 0.04), MAT.timberLight, towerRoot, { pos: [0.38, DECK_Y + 0.44, 1.06], rot: [0, 0, -0.45] });
+addPart(new THREE.BoxGeometry(0.12, 0.08, 0.03), MAT.ironDark, towerRoot, { pos: [0.32, DECK_Y + 0.36, 1.06], rot: [0, 0, -0.45] });
+
+// Coiled climbing rope hanging on back-right wall
+addPart(new THREE.TorusGeometry(0.18, 0.045, 5, 8), MAT.canvas, towerRoot, { pos: [1.46, DECK_Y + 1.25, -1.25], rot: [0, Math.PI / 2, 0] });
+
+// ============================================================================
+// 9. 1.80 m MEASURING PERSON + TOGGLEABLE SCALE RULER (0–12 m)
+// ============================================================================
+const personGroup = new THREE.Group();
+personGroup.position.set(2.20, 0, 6.90);
+personGroup.rotation.y = -0.35;
+scene.add(personGroup);
+
+// Stylized low-poly 1.80 m adventurer (legs 0.84, torso 0.62, head 0.28 + hat/crown -> 1.80 m)
+addPart(new THREE.BoxGeometry(0.15, 0.84, 0.16), MAT.person, personGroup, { pos: [-0.11, 0.42, 0], noCount: true });
+addPart(new THREE.BoxGeometry(0.15, 0.84, 0.16), MAT.person, personGroup, { pos: [ 0.11, 0.42, 0], noCount: true });
+addPart(new THREE.BoxGeometry(0.44, 0.64, 0.22), MAT.person, personGroup, { pos: [0, 1.16, 0], noCount: true });
+addPart(new THREE.BoxGeometry(0.12, 0.56, 0.12), MAT.person, personGroup, { pos: [-0.29, 1.12, 0], rot: [0, 0, 0.08], noCount: true });
+addPart(new THREE.BoxGeometry(0.12, 0.56, 0.12), MAT.person, personGroup, { pos: [ 0.29, 1.14, 0.06], rot: [-0.25, 0, -0.08], noCount: true });
+addPart(new THREE.BoxGeometry(0.24, 0.28, 0.24), MAT.person, personGroup, { pos: [0, 1.66, 0], noCount: true }); // top at y = 1.80 m
+// Small backpack & walking stick
+addPart(new THREE.BoxGeometry(0.32, 0.42, 0.18), MAT.timber, personGroup, { pos: [0, 1.18, -0.18], noCount: true });
+addPart(new THREE.CylinderGeometry(0.02, 0.025, 1.62, 5), MAT.timberMid, personGroup, { pos: [0.36, 0.81, 0.14], rot: [0.06, 0, 0], noCount: true });
+
+// Toggleable Scale Ruler (0 m to 12.0 m ticks + 1.80 m person height caliper)
+const rulerGroup = new THREE.Group();
+rulerGroup.visible = false;
+scene.add(rulerGroup);
+
+// 12 m vertical height pole beside tower
+addPart(new THREE.BoxGeometry(0.05, 12.0, 0.05), MAT.rulerInk, rulerGroup, { pos: [4.6, 6.0, 0], castShadow: false, outline: false, noCount: true });
+for (let m = 0; m <= 12; m++) {
+  const isMajor = m % 2 === 0;
+  addPart(
+    new THREE.BoxGeometry(isMajor ? 0.55 : 0.30, 0.04, 0.04),
+    isMajor ? MAT.rulerAccent : MAT.rulerInk,
+    rulerGroup,
+    { pos: [4.6 - (isMajor ? 0.27 : 0.15), m, 0], castShadow: false, outline: false, noCount: true }
+  );
+}
+// 1.80 m caliper next to measuring person
+addPart(new THREE.BoxGeometry(0.03, 1.80, 0.03), MAT.rulerAccent, rulerGroup, { pos: [2.72, 0.90, 6.90], castShadow: false, outline: false, noCount: true });
+addPart(new THREE.BoxGeometry(0.36, 0.03, 0.03), MAT.rulerAccent, rulerGroup, { pos: [2.56, 1.80, 6.90], castShadow: false, outline: false, noCount: true });
+addPart(new THREE.BoxGeometry(0.36, 0.03, 0.03), MAT.rulerAccent, rulerGroup, { pos: [2.56, 0.015, 6.90], castShadow: false, outline: false, noCount: true });
+
+// Update HUD stats
+document.getElementById('stats').textContent =
+  `${Math.round(totalTris).toLocaleString()} triangles · ${instancedMeshCount} InstancedMeshes (${totalInstances} instances)`;
+
+// ============================================================================
+// 10. PROCEDURAL WEB AUDIO (ZERO EXTERNAL ASSETS)
+// ============================================================================
+let soundEnabled = false;
+let audioCtx = null;
+function getAudio() {
+  if (!soundEnabled) return null;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playClick(freq = 440) {
+  const ctx = getAudio();
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, ctx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.55, ctx.currentTime + 0.07);
+  g.gain.setValueAtTime(0.11, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(); osc.stop(ctx.currentTime + 0.08);
+}
+
+function playWoodCreak(freq = 200) {
+  const ctx = getAudio();
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(freq, ctx.currentTime);
+  osc.frequency.linearRampToValueAtTime(freq * 0.72, ctx.currentTime + 0.22);
+  g.gain.setValueAtTime(0.06, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(); osc.stop(ctx.currentTime + 0.24);
+}
+
+function playStep(wood) {
+  const ctx = getAudio();
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime((wood ? 185 : 105) + Math.random() * 28, ctx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(48, ctx.currentTime + 0.06);
+  g.gain.setValueAtTime(0.08, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.065);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(); osc.stop(ctx.currentTime + 0.07);
+}
+
+function playRadioDispatch(on) {
+  const ctx = getAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = on ? [780, 780, 1040, 880] : [520, 340];
+  notes.forEach((f, i) => {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(f, now + i * 0.09);
+    g.gain.setValueAtTime(0.045, now + i * 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.07);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.08);
+  });
+}
+
+// ============================================================================
+// 11. PLAYABLE FIRST-PERSON EXPLORE MODE (WALKABLE WINDING STAIRS + COLLISIONS)
+// ============================================================================
+let exploreMode = false;
+const player = {
+  pos: new THREE.Vector3(0, 0, 8.0),
+  yaw: 0,
+  pitch: 0.10,
+  bob: 0,
+  stepTimer: 0
+};
+const keys = {};
+
+/** Computes the walkable surface height near the player's current elevation */
+function resolveSurfaceY(x, z, curY) {
+  // Flight 1 (Left side: x ∈ [-2.75, -1.75], z ∈ [-1.45, 1.85], y 0 -> 2.60)
+  if (x >= -2.78 && x <= -1.72 && z >= -1.55 && z <= 1.85 && curY <= 3.1) {
+    const t = THREE.MathUtils.clamp((z - (-1.35)) / (1.75 - (-1.35)), 0, 1);
+    return t * 2.60;
+  }
+  // Landing 1 (Front-Left: x ∈ [-2.78, -1.72], z ∈ [1.72, 2.78], y = 2.60)
+  if (x >= -2.78 && x <= -1.72 && z >= 1.72 && z <= 2.78 && curY >= 1.5 && curY <= 3.6) {
+    return 2.60;
+  }
+  // Flight 2 (Front face: x ∈ [-1.85, 1.85], z ∈ [1.72, 2.78], y 2.60 -> 5.20)
+  if (x >= -1.85 && x <= 1.85 && z >= 1.72 && z <= 2.78 && curY >= 1.8 && curY <= 5.8) {
+    const t = THREE.MathUtils.clamp((x - (-1.75)) / (1.75 - (-1.75)), 0, 1);
+    return 2.60 + t * 2.60;
+  }
+  // Landing 2 (Front-Right: x ∈ [1.72, 2.78], z ∈ [1.72, 2.78], y = 5.20)
+  if (x >= 1.72 && x <= 2.78 && z >= 1.72 && z <= 2.78 && curY >= 4.0 && curY <= 6.2) {
+    return 5.20;
+  }
+  // Flight 3 (Right side: x ∈ [1.72, 2.78], z ∈ [-1.25, 1.85], y 5.20 -> 7.60)
+  if (x >= 1.72 && x <= 2.78 && z >= -1.25 && z <= 1.85 && curY >= 4.4) {
+    const t = THREE.MathUtils.clamp((1.75 - z) / (1.75 - (-1.05)), 0, 1);
+    return 5.20 + t * 2.40;
+  }
+  // Observation Deck & Cabin (x, z ∈ [-2.32, 2.32], y = 7.60)
+  if (Math.abs(x) <= 2.35 && Math.abs(z) <= 2.35 && curY >= 6.4) {
+    return DECK_Y;
+  }
+  // Ground level
+  if (curY < 0.9) return 0;
+  return null; // Blocked (railing edge)
+}
+
+function updatePlayer(dt) {
+  const fwd = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  const str = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  const speed = (keys['ShiftLeft'] || keys['ShiftRight'] ? 5.2 : 3.2) * (player.pos.y > 0.5 ? 0.78 : 1.0);
+
+  if (fwd || str) {
+    const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+    const vx = (-sin * fwd + cos * str);
+    const vz = (-cos * fwd - sin * str);
+    const len = Math.hypot(vx, vz) || 1;
+    let nx = player.pos.x + (vx / len) * speed * dt;
+    let nz = player.pos.z + (vz / len) * speed * dt;
+
+    // Ground perimeter palisade & closed gate collision
+    if (player.pos.y < 0.8) {
+      const margin = 0.45;
+      const inGateX = Math.abs(nx) < GATE_HALF - 0.35;
+      const wasIn = Math.abs(player.pos.x) < B_HALF && Math.abs(player.pos.z) < B_HALF;
+      const nearWallZ = Math.abs(nz - B_HALF) < margin;
+      if (nearWallZ && (!inGateX || !gateOpen)) {
+        nz = player.pos.z < B_HALF ? B_HALF - margin : B_HALF + margin;
+      }
+      if (wasIn) {
+        nx = THREE.MathUtils.clamp(nx, -B_HALF + margin, B_HALF - margin);
+        if (nz < -B_HALF + margin) nz = -B_HALF + margin;
+      } else {
+        // Keep outside palisade walls when outside
+        if (Math.abs(nx) < B_HALF + margin && Math.abs(nz) < B_HALF + margin) {
+          if (!(inGateX && gateOpen && nz > B_HALF - margin)) {
+            const dx = Math.abs(player.pos.x) - (B_HALF + margin);
+            const dz = Math.abs(player.pos.z) - (B_HALF + margin);
+            if (dx > dz) nx = Math.sign(player.pos.x || 1) * (B_HALF + margin);
+            else nz = Math.sign(player.pos.z || 1) * (B_HALF + margin);
+          }
+        }
+        // Outer studio boundary
+        nx = THREE.MathUtils.clamp(nx, -16, 16);
+        nz = THREE.MathUtils.clamp(nz, -16, 16);
+      }
+    }
+
+    // Cabin wall collisions when on Observation Deck
+    if (player.pos.y >= DECK_Y - 0.25) {
+      const wall = 1.60, pad = 0.24;
+      const wasInCabin = Math.abs(player.pos.x) < wall && Math.abs(player.pos.z) < wall;
+      const inDoorX = Math.abs(nx) < 0.38;
+      if (wasInCabin) {
+        nx = THREE.MathUtils.clamp(nx, -wall + pad, wall - pad);
+        if (nz < -wall + pad) nz = -wall + pad;
+        if (nz > wall - pad && !inDoorX) nz = wall - pad;
+      } else if (Math.abs(nx) < wall + pad && Math.abs(nz) < wall + pad) {
+        if (!(inDoorX && nz > wall - pad)) {
+          const dx = Math.abs(player.pos.x) - (wall + pad);
+          const dz = Math.abs(player.pos.z) - (wall + pad);
+          if (dx > dz) nx = Math.sign(player.pos.x || 1) * (wall + pad);
+          else nz = Math.sign(player.pos.z || 1) * (wall + pad);
+        }
+      }
+    }
+
+    const nextY = resolveSurfaceY(nx, nz, player.pos.y);
+    if (nextY !== null) {
+      player.pos.x = nx;
+      player.pos.z = nz;
+      player.pos.y += (nextY - player.pos.y) * Math.min(1, dt * 16);
+    }
+
+    player.bob += dt * 10;
+    player.stepTimer += dt;
+    if (player.stepTimer > 0.38) {
+      player.stepTimer = 0;
+      playStep(player.pos.y > 0.2);
+    }
+  } else {
+    player.bob = 0;
+  }
+
+  camera.position.set(player.pos.x, player.pos.y + 1.65 + Math.sin(player.bob) * 0.04, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+}
+
+// Pointer Lock + Drag fallback for Explore mode, Raycast click/hover for Orbit mode
+let dragging = false, lastX = 0, lastY = 0;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2(-99, -99);
+let hoveredInteractable = null;
+let activeInteractable = null;
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  lastX = e.clientX;
+  lastY = e.clientY;
+  if (exploreMode) {
+    dragging = true;
+    if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+      try { renderer.domElement.requestPointerLock(); } catch (_) {}
+    }
+  }
+});
+
+window.addEventListener('pointermove', e => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  if (exploreMode) {
+    if (document.pointerLockElement === renderer.domElement) {
+      player.yaw -= e.movementX * 0.0024;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0024, -1.3, 1.3);
+    } else if (dragging) {
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      player.yaw -= dx * 0.0045;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.0045, -1.3, 1.3);
+    }
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  if (exploreMode) {
+    dragging = false;
+  } else if (Math.hypot(e.clientX - lastX, e.clientY - lastY) < 6 && hoveredInteractable) {
+    hoveredInteractable.onInteract();
+  }
+});
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE') {
+    if (scopeActive) {
+      interactables.find(i => i.id === 'scope')?.onInteract();
+    } else if (activeInteractable) {
+      activeInteractable.onInteract();
+    }
+  }
+  if (e.code === 'Escape' && exploreMode) {
+    setExploreMode(false);
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ============================================================================
+// 12. STUDIO HUD CONTROLS & CAMERA PRESETS
+// ============================================================================
+const nav = document.getElementById('nav');
+const promptEl = document.getElementById('prompt');
+const promptText = document.getElementById('prompt-text');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+}
+
+promptEl.addEventListener('click', () => {
+  if (activeInteractable) activeInteractable.onInteract();
+});
+document.getElementById('compass-close').addEventListener('click', () => {
+  document.getElementById('compass-hud').classList.remove('open');
+});
+
+function addBtn(label, fn, cls = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (cls) b.className = cls;
+  b.addEventListener('click', () => fn(b));
+  nav.appendChild(b);
+  return b;
+}
+
+let cutawayMode = false;
+let nightMode = false;
+
+const exploreBtn = addBtn('Explore (Walk & Climb)', () => setExploreMode(!exploreMode), 'primary');
+
+function setExploreMode(on) {
+  exploreMode = on;
+  document.body.classList.toggle('explore', on);
+  exploreBtn.classList.toggle('on', on);
+  exploreBtn.textContent = on ? 'Exit Explore' : 'Explore (Walk & Climb)';
+  controls.enabled = !on;
+  if (on) {
+    if (cutawayMode) setCutaway(false);
+    player.pos.set(0, 0, 8.2);
+    player.yaw = 0;
+    player.pitch = 0.08;
+    showToast('Explore mode — open the Boom Gate (E), enter camp & climb the winding stairs!');
+  } else {
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (scopeActive) interactables.find(i => i.id === 'scope')?.onInteract();
+    camera.rotation.set(0, 0, 0);
+    setView(15.5, 11.2, 17.5, 0, 5.2, 0);
+  }
+}
+
+function setView(x, y, z, tx = 0, ty = 5.2, tz = 0) {
+  if (exploreMode) setExploreMode(false);
+  controls.target.set(tx, ty, tz);
+  camera.position.set(x, y, z);
+  controls.update();
+}
+
+addBtn('Hero', () => { setCutaway(false); setView(15.5, 11.2, 17.5, 0, 5.2, 0); }, 'view');
+addBtn('Front', () => { setCutaway(false); setView(0, 6.0, 22.5, 0, 5.6, 0); }, 'view');
+addBtn('Side', () => { setCutaway(false); setView(22.5, 6.0, 0, 0, 5.6, 0); }, 'view');
+addBtn('Back', () => { setCutaway(false); setView(0, 6.0, -22.5, 0, 5.6, 0); }, 'view');
+addBtn('Top', () => { setCutaway(false); setView(0, 28.0, 0.05, 0, 4.0, 0); }, 'view');
+addBtn('Interior', () => { setCutaway(true); setView(4.5, 11.2, 4.5, -0.2, 8.4, -0.2); }, 'view');
+addBtn('Barrier', () => { setCutaway(false); setView(6.2, 4.2, 12.2, 0, 1.4, 5.2); }, 'view');
+
+const cutawayBtn = addBtn('Cutaway', () => setCutaway(!cutawayMode));
+function setCutaway(on) {
+  cutawayMode = on;
+  cutawayGroup.visible = !on;
+  cutawayBtn.classList.toggle('on', on);
+}
+
+const outlineBtn = addBtn('Outlines', () => {
+  outlinesVisible = !outlinesVisible;
+  allOutlines.forEach(l => l.visible = outlinesVisible);
+  outlineBtn.classList.toggle('on', outlinesVisible);
+});
+outlineBtn.classList.add('on');
+
+const rulerBtn = addBtn('Scale Ruler', () => {
+  rulerGroup.visible = !rulerGroup.visible;
+  rulerBtn.classList.toggle('on', rulerGroup.visible);
+});
+
+const gateBtn = addBtn('Gate: Closed', () => toggleGate());
+
+const nightBtn = addBtn('Night', () => setNight(!nightMode));
+function setNight(on) {
+  nightMode = on;
+  document.body.classList.toggle('night', on);
+  nightBtn.classList.toggle('on', on);
+  scene.background.copy(on ? NIGHT_BG : DAY_BG);
+  hemi.intensity = on ? 0.35 : 1.85;
+  sun.intensity = on ? 0.28 : 2.05;
+}
+
+const soundBtn = addBtn('Sound', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.classList.toggle('on', soundEnabled);
+  if (soundEnabled) playClick(540);
+});
+
+// ============================================================================
+// 13. ANIMATION LOOP
+// ============================================================================
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+setView(15.5, 11.2, 17.5, 0, 5.2, 0);
+
+const clock = new THREE.Clock();
+const camDir = new THREE.Vector3();
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // 1. Tattered flag gentle wind wave
+  const fAttr = flagGeo.attributes.position;
+  for (let i = 0; i < fAttr.count; i++) {
+    const bx = flagBasePos[i * 3];
+    fAttr.setZ(i, Math.sin(bx * 4.4 - t * 5.0) * 0.11 * (bx / 1.22));
+  }
+  fAttr.needsUpdate = true;
+
+  // 2. Smooth Boom Gate rotation & Storage Box lid
+  const targetGateZ = gateOpen ? 1.18 : 0;
+  gateArmPivot.rotation.z += (targetGateZ - gateArmPivot.rotation.z) * Math.min(1, dt * 6);
+  const targetLidX = boxOpen ? -1.45 : 0;
+  boxLidPivot.rotation.x += (targetLidX - boxLidPivot.rotation.x) * Math.min(1, dt * 8);
+
+  // 3. Campfire flicker, Lantern glow & Radio dial
+  if (fireOn) {
+    fireLight.intensity = (nightMode ? 6.5 : 4.0) + Math.sin(t * 11) * 0.6 + Math.sin(t * 23) * 0.3;
+    flames.forEach((f, i) => {
+      f.scale.y = 0.85 + Math.sin(t * 14 + i * 2.1) * 0.22;
+      f.rotation.y = t * (1.8 + i);
+    });
+  }
+  if (lanternsOn) {
+    const lInt = (nightMode ? 5.8 : 3.2) + Math.sin(t * 8.5) * 0.35;
+    lanternLights.forEach(l => l.intensity = lInt);
+  }
+  radioDial.material.emissive.set('#E0932F');
+  radioDial.material.emissiveIntensity = radioOn ? (0.9 + 0.6 * Math.sin(t * 7)) : 0.0;
+
+  // 4. Explore vs Orbit mode + Soft #E0932F Interactable Highlight
+  activeInteractable = null;
+  if (exploreMode) {
+    updatePlayer(dt);
+    let bestD = Infinity;
+    for (const item of interactables) {
+      const d = player.pos.distanceTo(item.anchor);
+      if (d <= item.radius && d < bestD) {
+        bestD = d;
+        activeInteractable = item;
+      }
+    }
+  } else {
+    controls.update();
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(worldRoot.children, true);
+    hoveredInteractable = null;
+    for (const h of hits) {
+      if (h.object.userData && h.object.userData.interactId) {
+        hoveredInteractable = interactables.find(it => it.id === h.object.userData.interactId) || null;
+        break;
+      }
+    }
+    activeInteractable = hoveredInteractable;
+  }
+
+  const pulse = 0.24 + 0.12 * Math.sin(t * 4.5);
+  for (const item of interactables) {
+    const isNear = item === activeInteractable;
+    item.glow += ((isNear ? 1 : 0) - item.glow) * Math.min(1, dt * 8);
+    for (const m of item.mats) {
+      if (m.emissive) {
+        if (item.id === 'lantern' && lanternsOn) continue;
+        if (item.id === 'campfire' && fireOn && m.color.getHex() === 0xffbf47) continue;
+        m.emissive.set('#E0932F');
+        m.emissiveIntensity = item.glow * pulse;
+      }
+    }
+    for (const hl of item.highlightLines) {
+      hl.opacity = item.glow * 0.85;
+    }
+  }
+
+  if (activeInteractable) {
+    promptText.textContent = activeInteractable.getLabel();
+    promptEl.classList.add('show');
+  } else {
+    promptEl.classList.remove('show');
+  }
+
+  // 5. Bearing Table Live Compass & Elevation HUD
+  if (document.getElementById('compass-hud').classList.contains('open')) {
+    camera.getWorldDirection(camDir);
+    const deg = (Math.round((Math.atan2(camDir.x, -camDir.z) * 180) / Math.PI) + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    document.getElementById('compass-hdg').textContent = `${String(deg).padStart(3, '0')}° ${dirs[Math.round(deg / 45) % 8]}`;
+    const elev = exploreMode ? player.pos.y : camera.position.y;
+    document.getElementById('compass-elev').textContent = `Elevation: ${elev.toFixed(1)} m`;
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.onload = () => {
+  renderer.setAnimationLoop(animate);
+};
+</script>
+</body>
+</html>

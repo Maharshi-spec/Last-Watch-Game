@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ash King test viewer</title>
+<meta name="claude:search" content="Ash King test viewer: a low-poly 3D night-boss monster built with three.js. Play its animations with buttons, switch camera views and night fog, and drag to rotate.">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none}
+  h1{margin:0;font-size:32px;border-bottom:3px solid #ff9a1f}
+  header p{margin:4px 0;font-size:13px;line-height:1.5}
+  nav{position:fixed;left:0;right:0;bottom:0;padding:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  button{font:inherit;font-size:14px;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#222}
+  button.on{background:#ff9a1f;border-color:#ff9a1f}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header><h1>Ash King</h1><p>Night boss<br>Immortal until the finale<br>Speed 4 m/s, damage 60<br><span id="info"></span></p></header>
+<nav id="nav"></nav>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#fbfaf9');
+const camera=new THREE.PerspectiveCamera(32,1,.5,300);
+const controls=new OrbitControls(camera,renderer.domElement);
+const hemi=new THREE.HemisphereLight('#ffffff','#6b6260',2.2);
+const sun=new THREE.DirectionalLight('#ffffff',2.4); sun.position.set(12,26,-18); sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-20,right:20,top:20,bottom:-20,far:80}); sun.shadow.mapSize.set(2048,2048);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.ShadowMaterial({opacity:.18}));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(hemi,sun,ground);
+
+const flat=c=>new THREE.MeshStandardMaterial({color:c,flatShading:true,roughness:.85,side:THREE.DoubleSide});
+const skin=flat('#352c2c'), dark=flat('#261f20'), stone=flat('#4a4040'), ash=flat('#776b67'), wood=flat('#40312d');
+const glow=new THREE.MeshBasicMaterial({color:'#ff7a12',side:THREE.DoubleSide});
+const coreMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+
+let triangles=0, seed=7;
+const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function mesh(pts,mat,parent){
+  const g=new THREE.BufferGeometry().setFromPoints(pts); g.computeVertexNormals();
+  const m=new THREE.Mesh(g,mat); m.castShadow=mat!==glow; parent.add(m); triangles+=pts.length/3; return m;
+}
+// Rocky tube through path points; jag roughens the rings
+function tube(path,radii,mat,parent,n=6,jag=.14){
+  const rings=path.map((p,i)=>{
+    const d=path[Math.min(i+1,path.length-1)].clone().sub(path[Math.max(i-1,0)]).normalize();
+    const a=Math.abs(d.z)>.9?V(1,0,0):V(0,0,1);
+    const u=a.clone().addScaledVector(d,-a.dot(d)).normalize(), w=d.clone().cross(u);
+    return Array.from({length:n},(_,k)=>{ const q=k/n*Math.PI*2, r=radii[i]*(1+(rnd()-.5)*jag*2);
+      return p.clone().addScaledVector(u,Math.cos(q)*r).addScaledVector(w,Math.sin(q)*r); });
+  });
+  const out=[];
+  for(let i=0;i<rings.length-1;i++) for(let k=0;k<n;k++){ const j=(k+1)%n;
+    out.push(rings[i][k],rings[i][j],rings[i+1][j], rings[i][k],rings[i+1][j],rings[i+1][k]); }
+  for(const e of [0,rings.length-1]) for(let k=0;k<n;k++) out.push(path[e],rings[e][k],rings[e][(k+1)%n]);
+  return mesh(out,mat,parent);
+}
+// Pointed boulder: irregular base ring and two tips
+function rock(parent,pos,size,rot=[0,0,0],mat=stone,n=5){
+  const [x,y,z]=size;
+  const ring=Array.from({length:n},(_,i)=>{ const q=i/n*Math.PI*2, r=.75+rnd()*.5;
+    return V(Math.cos(q)*x*r,(rnd()-.5)*y*.4,Math.sin(q)*z*r); });
+  const T=V((rnd()-.5)*x*.6,y,0), B=V(0,-y*.55,0), out=[];
+  ring.forEach((a,i)=>{ const b=ring[(i+1)%n]; out.push(a,b,T, b,a,B); });
+  const m=mesh(out,mat,parent); m.position.copy(pos); m.rotation.set(...rot); return m;
+}
+function crack(parent,pts){ // [x,y,z,halfWidth]
+  const out=[];
+  for(let i=0;i<pts.length-1;i++){ const [x,y,z,w]=pts[i],[X,Y,Z,W]=pts[i+1];
+    out.push(V(x,y-w,z),V(x,y+w,z),V(X,Y+W,Z), V(x,y-w,z),V(X,Y+W,Z),V(X,Y-W,Z)); }
+  mesh(out,glow,parent);
+}
+const group=(parent,x=0,y=0,z=0)=>{ const g=new THREE.Group(); g.position.set(x,y,z); parent.add(g); return g; };
+
+// All coordinates are traced from the sheet's side view (+X is forward)
+const king=group(scene), LIFT=0, body=group(king,0,LIFT,0);
+// Spine and hump, traced from the large view on the sheet
+tube([V(-3.8,4.9,0),V(-2.7,5.2,0),V(-1.4,5.6,0),V(-.1,6.3,0),V(1.1,6.6,0),V(2.4,6.4,0),V(3.6,6.2,0),V(4.9,5.75,0)],
+     [.35,1.25,1.45,1.95,1.6,1.05,.7,.5], skin, body, 7, .2);
+// Big overlapping plates that build the rounded back
+for(const [x,y,z,w,h,d,l,m] of [[.7,7.6,0,1.3,1.1,1.0,.3,dark],[-.6,7.3,0,1.2,.9,1.0,.7,skin],[-1.9,6.4,0,1.1,.8,.9,.8,dark],
+    [-3.0,5.7,0,.9,.8,.7,1.1,skin],[2.0,7.3,0,.9,.9,.8,-.2,skin]])
+  rock(body,V(x,y,z),[w,h,d],[0,0,l],m,6);
+for(const s of [-1,1]){
+  for(const [x,y,z,w,h,d,rx,rz,m] of [[1.0,7.0,1.4,1.3,1.3,.8,.6,.2,dark],[-.5,6.6,1.6,1.2,1.3,.7,.7,.6,skin],
+      [-1.3,5.8,2.0,1.15,2.3,.65,.35,.55,ash],[-2.9,5.2,1.2,1.0,1.4,.6,.5,.9,dark],[2.3,6.7,1.0,.8,1.0,.55,.6,0,stone],
+      [.2,5.4,1.8,.9,1.0,.5,.2,1.0,dark]])
+    rock(body,V(x,y,z*s),[w,h,d],[s*rx,0,rz],m,5);
+  crack(body,[[.9,6.3,s*2.22,.01],[.2,5.9,s*2.3,.12],[-.3,6.0,s*2.27,.06],[-.9,5.2,s*2.0,.01]]);
+  crack(body,[[-1.6,6.0,s*2.43,.01],[-2.1,5.4,s*2.3,.1],[-2.7,4.9,s*1.75,.01]]);
+}
+
+// Glowing core, brightest at its heart
+const coreGeo=new THREE.IcosahedronGeometry(1,1).scale(1.5,1.55,1.6);
+const col=[], pos=coreGeo.attributes.position;
+for(let i=0;i<pos.count;i++){ const hot=Math.max(0,1-Math.hypot(pos.getX(i)-.3,pos.getY(i)+.2)/1.3);
+  const c=new THREE.Color('#ff6a00').lerp(new THREE.Color('#ffe27a'),Math.min(1,hot*1.5)); col.push(c.r,c.g,c.b); }
+coreGeo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+const core=new THREE.Mesh(coreGeo,coreMat); core.position.set(1.9,4.7,0); body.add(core); triangles+=pos.count/3;
+// Stone ribcage: slanted ribs wrapping the core, open slots between them
+const ribs=[];
+// Thick angular ribs slanting down across the core; the glow shows in the slots
+for(const s of [-1,1]) [-.95,-.1,.75,1.5].forEach((dx,i)=>{
+  const g=group(body,1.9+dx,6.4,s*.9), end=i===3?.6:1;
+  tube([V(-1.0,.25,s*.3),V(-.45,-.6,s*.95*end),V(.25,-1.8,s*.95*end),V(.5,-2.85,s*.35*end),V(.55,-3.35,0)],
+       [.27,.3,.26,.19,.04], i%2?dark:stone, g, 4, .25);
+  ribs.push({g,s,i});
+});
+tube([V(-.1,4.6,0),V(.6,3.4,0),V(1.9,2.95,0),V(3.2,3.6,0)],[.8,.55,.4,.12],dark,body,5,.25); // stone cradle under the core
+const coreLight=new THREE.PointLight('#ff8a1a',14,9); coreLight.position.set(2.6,4.2,0); body.add(coreLight);
+
+// Head, jaw, eyes and dead-branch antlers
+const neck=group(body,4.2,6.0,0), head=group(neck,.8,-.25,0);
+// Angular wedge head carried forward and tipped down
+tube([V(-.6,.05,0),V(.05,.2,0),V(.7,-.15,0),V(1.15,-.75,0),V(1.3,-1.35,0)],[.55,.75,.52,.28,.04],dark,head,5,.15);
+const jaw=group(head,0,-.4,0);
+tube([V(0,0,0),V(.5,-.5,0),V(.9,-1.15,0)],[.4,.25,.03],skin,jaw,4,.1);
+for(const s of [-1,1]){
+  mesh([V(.42,.16,s*.72),V(.95,-.34,s*.47),V(.55,-.18,s*.66)],glow,head);
+  rock(head,V(.35,.42,s*.48),[.3,.6,.22],[s*.5,0,-.9],stone);
+  rock(head,V(-.15,-.3,s*.65),[.28,.85,.18],[s*1.1,0,2.1],dark,4);
+  // thick, wavy dead-branch antlers
+  const a=(x,y,z)=>V(x*1.4,y*1.3-.15,z*s*1.25), branch=(p,r)=>tube(p,r,wood,head,5,.3);
+  branch([a(0,.45,.35),a(-.15,.95,.75),a(.25,1.4,1.05),a(-.15,1.95,1.3),a(-.8,2.15,1.55),a(-1.15,2.75,1.75),a(-1.9,2.9,1.9)],[.4,.37,.3,.26,.2,.14,.02]);
+  branch([a(.25,1.4,1.05),a(.95,1.65,1.35),a(1.15,2.2,1.55),a(1.75,2.45,1.6)],[.24,.18,.11,.02]);
+  branch([a(-.15,1.95,1.3),a(.25,2.55,1.55),a(.05,3.15,1.7)],[.2,.12,.02]);
+  branch([a(-.8,2.15,1.55),a(-1.5,1.9,1.8),a(-2.1,2.1,2.0)],[.16,.1,.02]);
+}
+
+// Legs: jagged rock limbs with armour chunks and claws that point down
+const X=V(1,0,0);
+function segment(len,radii,s,armour,glowing){
+  const g=group(king), ts=[0,.18,.55,.8,1];
+  tube(ts.map(t=>V(t*len,0,0)),radii,skin,g,5,.22);
+  for(const [t,z,w,h,m] of armour) rock(g,V(t*len,0,s*z),[h,w,w*.75],[s*1.57,0,-1.57],m,5);
+  if(glowing) crack(g,[[len*.3,.1,s*radii[2]*1.12,.01],[len*.5,-.15,s*radii[2]*1.14,.11],[len*.66,.08,s*radii[2]*1.05,.05],[len*.85,-.05,s*radii[3]*1.1,.01]]);
+  g.userData.len=len; return g;
+}
+function place(g,a,b){ const d=b.clone().sub(a), l=d.length();
+  g.position.copy(a); g.quaternion.setFromUnitVectors(X,d.divideScalar(l)); g.scale.x=l/g.userData.len; }
+// Four-sided spike from a square base to a tip
+function talon(parent,base,tip,r){
+  const q=[V(r,0,0),V(0,0,r),V(-r,0,0),V(0,0,-r)].map(o=>o.add(base)), out=[];
+  q.forEach((a,i)=>out.push(a,q[(i+1)%4],tip));
+  out.push(q[0],q[2],q[1], q[0],q[3],q[2]); mesh(out,ash,parent);
+}
+function makeLeg(H,K,F,front,s){
+  const L={H,F,front,s,bend:K.clone().sub(H),l1:H.distanceTo(K)*1.03,l2:K.distanceTo(F)*1.03};
+  L.up=segment(L.l1,[1.0,1.35,.95,.75,.5],s,[[.25,.6,.85,1.3,stone],[.68,.4,.55,.9,dark]],!front);
+  L.low=segment(L.l2,[.65,1.1,1.1,.6,.48],s,[[.3,.55,.65,1.1,dark],[.6,.5,.45,.75,stone]],front);
+  L.knee=group(king); rock(L.knee,V(front?.25:-.3,.15,s*.2),front?[.55,.95,.5]:[.5,.85,.45],[s*.35,0,front?-1.0:1.0],stone,4);
+  L.foot=group(king);
+  rock(L.foot,V(.05,-.05,0),[.75,.65,.75],[0,0,-.3],dark,6);
+  for(const z of [-.5,0,.5]){
+    const big=z===0?1:.82;
+    talon(L.foot,V(.4,-.1,z),V(.4+.75*big,-.9,z*1.45),.34*big);
+  }
+  talon(L.foot,V(-.4,-.15,0),V(-.85,-.9,s*.15),.25);
+  return L;
+}
+const legs=[ // near legs stay behind the core; far front leg reaches forward
+  makeLeg(V(-.3,5.5,-2.1), V(1.0,2.9,-3.0), V(.1,.9,-2.9), true,-1),
+  makeLeg(V(2.0,5.8, 1.7), V(3.9,3.4, 2.6), V(5.9,.9, 2.5), true, 1),
+  makeLeg(V(-2.5,5.1,-1.6), V(-3.4,2.9,-2.7), V(-5.7,.9,-2.5), false,-1),
+  makeLeg(V(-2.3,5.1, 1.5), V(-1.3,3.0, 2.5), V(-2.4,.9, 2.5), false,1)];
+function poseLeg(L,offset){
+  const H=L.H.clone().applyMatrix4(body.matrix), F=L.F.clone().add(offset);
+  const u=F.clone().sub(H); let d=u.length(); u.normalize();
+  d=THREE.MathUtils.clamp(d,.6,L.l1+L.l2-.01);
+  const a=Math.acos(THREE.MathUtils.clamp((L.l1**2+d*d-L.l2**2)/(2*L.l1*d),-1,1));
+  const f=L.bend.clone().addScaledVector(u,-L.bend.dot(u)).normalize();
+  const K=H.clone().addScaledVector(u,Math.cos(a)*L.l1).addScaledVector(f,Math.sin(a)*L.l1);
+  const end=H.clone().addScaledVector(u,d);
+  place(L.up,H,K); place(L.low,K,end); L.knee.position.copy(K);
+  L.foot.position.copy(end);
+}
+
+// Loose rubble and ash hang in the air together above the back
+const flakes=new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.3),stone,28), dummy=new THREE.Object3D();
+const motes=new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.08),ash,70);
+const seeds=Array.from({length:98},()=>{ const x=-5+rnd()*7;
+  return [x, 8.9-Math.abs(x)*.42+rnd()*1.6, (rnd()-.5)*4, rnd()*6.3, .5+rnd()*.9]; });
+king.add(flakes,motes); flakes.frustumCulled=motes.frustumCulled=false; triangles+=392;
+
+// ---------- Effects ----------
+const fx=[], chunk=new THREE.DodecahedronGeometry(1,0), ringGeo=new THREE.TorusGeometry(1,.03,4,24,1.6);
+function spawn(geo,color,p,vel,life,size,grow=0,gravity=0){
+  const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
+  m.position.copy(p); m.scale.setScalar(size); scene.add(m); fx.push({m,vel,life,age:0,size,grow,gravity});
+  return m;
+}
+function dust(x,z,n){ const p=king.localToWorld(V(x,0,z));
+  for(let i=0;i<n;i++) spawn(chunk,i%3?'#b5aca7':'#6b6260',p.clone(),V((rnd()-.5)*14,3+rnd()*7,(rnd()-.5)*14),1.1,.2+rnd()*.6,0,14); }
+const sweepArc=new THREE.Mesh(new THREE.RingGeometry(3.5,6,32,1,0,3),
+  new THREE.MeshBasicMaterial({color:'#9d938f',transparent:true,side:THREE.DoubleSide,depthWrite:false}));
+sweepArc.rotation.x=-Math.PI/2; sweepArc.position.set(2.5,2,0); sweepArc.visible=false; king.add(sweepArc);
+
+// ---------- Animation ----------
+let mode='Idle', t=0, time=0, hit=false, shake=0, audio, step=0;
+const smooth=k=>{k=THREE.MathUtils.clamp(k,0,1); return k*k*(3-2*k);};
+const mix=THREE.MathUtils.lerp;
+const now={x:0,y:0,pitch:0,neck:0,turn:0,jaw:0,open:0,cool:0};
+const offs=legs.map(()=>V(0,0,0)), pivot=V(-2.6,5.0,0), orange=new THREE.Color('#ff7a12'), cyan=new THREE.Color('#38d8ff');
+
+function update(dt){
+  t+=dt; time+=dt;
+  const br=Math.sin(time*1.3);
+  const w={x:0,y:br*.07,pitch:br*.008,neck:0,turn:Math.sin(time*.5)*.18,jaw:.04,open:0,cool:0};
+  const goal=legs.map(()=>V(0,0,0));
+  if(mode==='Walk'||mode==='Slow stride'){
+    const rate=mode==='Walk'?2.6:1.4, p=t*rate, big=mode==='Walk'?.9:1.3;
+    [0,1,1.5,.5].forEach((ph,i)=>{ const q=p+ph*Math.PI; goal[i].set(Math.cos(q)*big,Math.max(0,-Math.sin(q))*big*.8,0); });
+    w.y=Math.sin(p*2)*.14-.1; w.turn=0;
+    const s=Math.floor(p/(Math.PI/2)); if(s!==step){ step=s; shake=.12; }
+  }
+  if(mode==='Ground shake'){ w.y=-.8; w.neck=-.2; shake=.25;
+    if(rnd()<dt*14) dust(-6+rnd()*12,(rnd()-.5)*5,2); }
+  if(mode==='Roar'){ w.pitch=.34; w.neck=.75; w.turn=0; w.jaw=.65; goal[0].x=-1.6;
+    if(t<2.2 && Math.floor(t*4)!==step){ step=Math.floor(t*4);
+      const m=spawn(ringGeo,'#8d8583',head.localToWorld(V(2,-.4,0)),V(5,1,0),1.2,.6,4); m.rotation.z=-.8; }
+    if(t>2.8) setMode('Idle'); }
+  if(mode==='Stomp'){ w.turn=0;
+    if(t<1.1){ const k=smooth(t/.9); w.pitch=.4*k; w.jaw=.4; goal[0].set(-1*k,3.6*k,0); goal[1].set(0,3.4*k,0); }
+    else { w.y=-.7; w.pitch=-.08; w.neck=-.2;
+      if(!hit){ hit=true; shake=.9; dust(6,-2,30); dust(3.4,2,30); } }
+    if(t>2.4) setMode('Idle'); }
+  if(mode==='Sweep'){ w.turn=0;
+    if(t<.9){ w.y=-.4; goal[0].set(-4.5,2.6,-3.5); w.pitch=.08; }
+    else if(t<1.6){ const k=smooth((t-.9)/.5); w.y=-.7; goal[0].set(mix(-4.5,1.2,k),mix(2.6,1.3,k),mix(-3.5,4,k)); w.turn=mix(-.4,.5,k); }
+    else if(t>2.3) setMode('Idle'); }
+  if(mode==='Flare recoil'){ w.x=-2.2; w.pitch=.2; w.neck=.25; w.jaw=.6; w.turn=Math.sin(t*14)*.35; goal[0].y=1.6; goal[0].x=-1.5;
+    if(t>2) setMode('Idle'); }
+  if(mode==='Finale'){ w.open=smooth(t/1.4); w.cool=smooth(t/.8); w.pitch=.2; w.neck=.3; w.jaw=.5; w.turn=Math.sin(t*7)*.12; }
+  if(mode==='Collapse'){ const k=smooth(t/1.6); w.y=-3.0*k; w.pitch=-.1*k; w.neck=-.75*k; w.turn=0; w.jaw=.3; w.open=1; w.cool=1;
+    goal[0].x=.8*k; goal[2].x=-.3*k;
+    if(k>.95 && !hit){ hit=true; shake=.7; dust(3,0,40); dust(-3,0,25); } }
+
+  const e=1-Math.exp(-dt*(mode==='Stomp'&&t>1.1?18:6));
+  for(const k in now) now[k]=mix(now[k],w[k],e);
+  // pitch the body around the hips
+  body.position.set(pivot.x,pivot.y,0).sub(pivot.clone().applyAxisAngle(V(0,0,1),now.pitch));
+  body.position.x+=now.x; body.position.y+=now.y+LIFT; body.rotation.z=now.pitch; body.updateMatrix();
+  neck.rotation.set(0,now.turn,now.neck-now.pitch*.5); jaw.rotation.z=-now.jaw;
+  ribs.forEach(r=>{ r.g.rotation.x=-r.s*now.open*.9; r.g.rotation.y=r.s*now.open*(r.i-1.5)*.2; });
+  king.updateMatrixWorld();
+  legs.forEach((L,i)=>{ offs[i].lerp(goal[i],e); poseLeg(L,offs[i]); });
+
+  const dead=mode==='Collapse'?smooth((t-1.5)/2):0, pulse=(.92+.08*Math.sin(time*4))*(1-.8*dead);
+  glow.color.copy(orange).lerp(cyan,now.cool).multiplyScalar(pulse);
+  coreMat.color.set('#ffffff').lerp(new THREE.Color('#2fd0ff'),now.cool).multiplyScalar(pulse);
+  if(now.cool>.5) coreMat.color.multiplyScalar(1.5);
+  coreLight.color.copy(glow.color); coreLight.intensity=14*(1-dead);
+  core.scale.setScalar(1+br*.025+now.open*.08);
+
+  seeds.forEach(([x,y,z,ph,k],i)=>{
+    dummy.position.set(x+Math.sin(time*.35+ph)*.35, y+Math.sin(time*.6+ph*2)*.25, z+Math.cos(time*.3+ph)*.3);
+    dummy.rotation.set(time*.2+ph,time*.15*k,ph); dummy.scale.setScalar(k); dummy.updateMatrix();
+    if(i<28) flakes.setMatrixAt(i,dummy.matrix); else motes.setMatrixAt(i-28,dummy.matrix); });
+  flakes.instanceMatrix.needsUpdate=motes.instanceMatrix.needsUpdate=true;
+  const sw=mode==='Sweep'&&t>1&&t<1.7; sweepArc.visible=sw;
+  if(sw){ sweepArc.rotation.z=-2.4+smooth((t-1)/.5)*2; sweepArc.material.opacity=.6*(1-smooth((t-1.3)/.4)); }
+  for(let i=fx.length-1;i>=0;i--){ const p=fx[i]; p.age+=dt; const k=p.age/p.life;
+    if(k>=1){ scene.remove(p.m); p.m.material.dispose(); fx.splice(i,1); continue; }
+    p.vel.y-=p.gravity*dt; p.m.position.addScaledVector(p.vel,dt);
+    p.m.scale.setScalar(p.size+p.grow*p.age); p.m.material.opacity=1-k; }
+  shake*=Math.exp(-dt*5);
+}
+
+// Deep horn call: detuned low saws through a low-pass filter
+function horn(){
+  audio=audio||new AudioContext(); audio.resume();
+  const a=audio.currentTime, f=audio.createBiquadFilter(), g=audio.createGain();
+  f.type='lowpass'; f.frequency.value=420; g.gain.setValueAtTime(0,a);
+  g.gain.linearRampToValueAtTime(.25,a+.5); g.gain.linearRampToValueAtTime(0,a+3);
+  f.connect(g).connect(audio.destination);
+  for(const hz of [55,55.6,82.4]){ const o=audio.createOscillator(); o.type='sawtooth'; o.frequency.value=hz; o.connect(f); o.start(a); o.stop(a+3); }
+}
+
+// ---------- Buttons ----------
+const nav=document.getElementById('nav'), anims={};
+function button(label,fn){ const b=document.createElement('button'); b.textContent=label; b.onclick=()=>fn(b); nav.appendChild(b); return b; }
+function setMode(m){ mode=m; t=0; hit=false; step=-1; for(const k in anims) anims[k].classList.toggle('on',k===m); }
+for(const m of ['Idle','Walk','Slow stride','Ground shake','Roar','Stomp','Sweep','Flare recoil','Finale','Collapse'])
+  anims[m]=button(m,()=>{ setMode(m); if(m==='Roar') horn(); });
+
+// Scale the finished model so the antler tips stand 9 m high
+update(0); king.updateMatrixWorld(true);
+const box=new THREE.Box3().setFromObject(body);
+king.scale.setScalar(9/box.max.y);
+document.getElementById('info').textContent='9 m tall, about '+Math.round(13*9/box.max.y)+' m long, '+triangles+' triangles';
+
+const target=V(0,4.8,0);
+function view(x,z){ const far=Math.max(1,1.6/camera.aspect);
+  controls.target.copy(target); camera.position.set(x*far,target.y-.5*far,z*far); controls.update(); }
+button('Hero view',()=>view(16,-34));
+button('Side view',()=>view(0,-44));
+button('Front view',()=>view(42,0));
+button('Back view',()=>view(-42,0));
+let night=false;
+button('Night fog',b=>{ night=!night; b.classList.toggle('on',night);
+  scene.background.set(night?'#2a3a55':'#fbfaf9'); scene.fog=night?new THREE.Fog('#2a3a55',25,90):null;
+  hemi.intensity=night?.7:2.2; sun.intensity=night?.6:2.4; });
+
+function resize(){ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize',resize); resize(); view(16,-34); setMode('Idle');
+const clock=new THREE.Clock(), jolt=V(0,0,0);
+renderer.setAnimationLoop(()=>{ update(Math.min(clock.getDelta(),.05)); controls.update();
+  jolt.set((Math.random()-.5)*shake,(Math.random()-.5)*shake,0);
+  camera.position.add(jolt); renderer.render(scene,camera); camera.position.sub(jolt); });
+</script>
+</body>
+</html>
