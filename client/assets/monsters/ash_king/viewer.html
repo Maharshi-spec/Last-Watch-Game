@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ash King test viewer</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none}
+  h1{margin:0;font-size:32px;border-bottom:3px solid #ff9a1f}
+  header p{margin:4px 0;font-size:13px;line-height:1.5}
+  nav{position:fixed;left:0;right:0;bottom:0;padding:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  button{font:inherit;font-size:14px;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#222;cursor:pointer}
+  button.on{background:#ff9a1f;border-color:#ff9a1f}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header><h1>Ash King</h1><p>Night boss<br>Immortal until the finale<br>Speed 4 m/s, damage 60<br><span id="info"></span></p></header>
+<nav id="nav"></nav>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createAshKing } from './ash_king.model.js';
+import { createAshKingAnimator, ASH_KING_MODES } from './ash_king.anim.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const smooth = k => {
+  const c = THREE.MathUtils.clamp(k, 0, 1);
+  return c * c * (3 - 2 * c);
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#fbfaf9');
+const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 300);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#6b6260', 2.2);
+const sun = new THREE.DirectionalLight('#ffffff', 2.4);
+sun.position.set(12, 26, -18);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 80 });
+sun.shadow.mapSize.set(2048, 2048);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.18 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(hemi, sun, ground);
+
+const king = createAshKing();
+scene.add(king.root);
+
+// Demo burning forest & ground patches while walking
+const burn = new THREE.Group();
+scene.add(burn);
+const flameCone = new THREE.ConeGeometry(1, 2, 5);
+const disc = new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+const basic = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false });
+const flat = c => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
+
+function fire(parent, size) {
+  const g = new THREE.Group();
+  parent.add(g);
+  [['#d9421e', 1], ['#ff8a2b', 0.7], ['#ffd25a', 0.42]].forEach(([c, k], i) => {
+    const m = new THREE.Mesh(flameCone, basic(c));
+    m.scale.set(size * k * 0.7, size * k, size * k * 0.7);
+    m.position.set((i - 1) * size * 0.4, size * k, (i % 2) * size * 0.4);
+    g.add(m);
+  });
+  return g;
+}
+
+const flicker = (g, p) => g.children.forEach((m, i) => { m.scale.y = m.scale.x * (1.45 + 0.45 * Math.sin(p + i * 2.1)); });
+
+const trees = Array.from({ length: 18 }, (_, i) => {
+  const g = new THREE.Group();
+  g.position.set(-24 + (i % 9) * 5.6 + (i > 8 ? 2.8 : 0), 0, (i > 8 ? 1 : -1) * (6.5 + (i * 37 % 5)));
+  burn.add(g);
+  const h = 3 + (i * 13 % 4) * 0.8;
+  const leaf = flat('#2f5141');
+  const trunk = flat('#6a4a34');
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, h * 0.5, 5), trunk);
+  stem.position.y = h * 0.25;
+  g.add(stem);
+  [0, 1, 2].forEach(k => {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(1.5 - k * 0.35, h * 0.55, 6), leaf);
+    c.position.y = h * (0.55 + k * 0.27);
+    g.add(c);
+  });
+  const f = fire(g, 0.9);
+  f.position.y = h * 0.55;
+  return { g, f, leaf, trunk, heat: 0 };
+});
+
+const patches = Array.from({ length: 32 }, () => {
+  const g = new THREE.Group();
+  burn.add(g);
+  const mark = new THREE.Mesh(disc, basic('#1a1412'));
+  mark.position.y = 0.03;
+  mark.scale.setScalar(1.5);
+  g.add(mark);
+  const f = fire(g, 0.75);
+  g.visible = false;
+  return { g, f, mark, age: 99 };
+});
+
+let nextPatch = 0;
+function ignite(at) {
+  const p = patches[nextPatch++ % patches.length];
+  p.g.position.set(at.x, 0, at.z);
+  p.age = 0;
+  p.g.visible = true;
+}
+
+function burnGround(dt, mode, time) {
+  const walking = mode === 'Walk' || mode === 'Slow stride';
+  burn.visible = walking;
+  if (!walking) {
+    trees.forEach(o => { o.heat = 0; });
+    patches.forEach(p => { p.age = 99; p.g.visible = false; });
+    return;
+  }
+  const slow = mode === 'Slow stride';
+  const period = slow ? 3.6 : 2.4;
+  const speed = (2 * (slow ? 0.85 : 1)) / (0.6 * period) * king.root.scale.x;
+  patches.forEach((p, i) => {
+    if (!p.g.visible) return;
+    p.age += dt;
+    p.g.position.x -= speed * dt;
+    flicker(p.f, time * 14 + i);
+    p.f.scale.setScalar(Math.max(0.01, 1 - p.age / 5));
+    p.mark.material.opacity = 0.75 * (1 - smooth((p.age - 6) / 3));
+    if (p.age > 9) p.g.visible = false;
+  });
+  trees.forEach((o, i) => {
+    o.g.position.x -= speed * dt;
+    if (o.g.position.x < -25) { o.g.position.x += 50; o.heat = 0; }
+    if (Math.abs(o.g.position.x) < 12) o.heat = Math.min(1, o.heat + dt * 0.3);
+    o.f.visible = o.heat > 0;
+    o.f.scale.setScalar(0.3 + o.heat);
+    flicker(o.f, time * 12 + i);
+    o.leaf.color.set('#2f5141').lerp(new THREE.Color('#1e1614'), o.heat);
+    o.trunk.color.set('#6a4a34').lerp(new THREE.Color('#1e1614'), o.heat);
+  });
+}
+
+let audio = null;
+function horn() {
+  audio = audio || new AudioContext();
+  audio.resume();
+  const a = audio.currentTime;
+  const f = audio.createBiquadFilter();
+  const g = audio.createGain();
+  f.type = 'lowpass';
+  f.frequency.value = 420;
+  g.gain.setValueAtTime(0, a);
+  g.gain.linearRampToValueAtTime(0.25, a + 0.5);
+  g.gain.linearRampToValueAtTime(0, a + 3);
+  f.connect(g).connect(audio.destination);
+  for (const hz of [55, 55.6, 82.4]) {
+    const o = audio.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = hz;
+    o.connect(f);
+    o.start(a);
+    o.stop(a + 3);
+  }
+}
+
+const nav = document.getElementById('nav');
+const anims = {};
+
+const animator = createAshKingAnimator(king, {
+  effectsParent: scene,
+  onFootstep: pos => ignite(pos),
+  onModeChange: m => {
+    for (const k in anims) anims[k].classList.toggle('on', k === m);
+  }
+});
+
+function button(label, fn) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => fn(b);
+  nav.appendChild(b);
+  return b;
+}
+
+for (const m of ASH_KING_MODES) {
+  anims[m] = button(m, () => {
+    animator.setMode(m);
+    if (m === 'Roar') horn();
+  });
+}
+
+document.getElementById('info').textContent =
+  `${king.heightMeters} m tall, about ${king.approxLengthMeters} m long, ${king.triangleCount} triangles`;
+
+const target = V(-0.5, 4.6, 0);
+function view(x, z) {
+  const far = Math.max(1, 1.6 / camera.aspect);
+  controls.target.copy(target);
+  camera.position.set(x * far, target.y - 0.5 * far, z * far);
+  controls.update();
+}
+button('Hero view', () => view(16, -34));
+button('Side view', () => view(0, -44));
+button('Front view', () => view(42, 0));
+button('Back view', () => view(-42, 0));
+
+let night = false;
+button('Night fog', b => {
+  night = !night;
+  b.classList.toggle('on', night);
+  scene.background.set(night ? '#2a3a55' : '#fbfaf9');
+  scene.fog = night ? new THREE.Fog('#2a3a55', 25, 90) : null;
+  hemi.intensity = night ? 0.7 : 2.2;
+  sun.intensity = night ? 0.6 : 2.4;
+});
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+view(16, -34);
+animator.setMode('Idle');
+
+const clock = new THREE.Clock();
+const jolt = V(0, 0, 0);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  animator.update(dt);
+  burnGround(dt, animator.getMode(), animator.getTime());
+  controls.update();
+  const shake = animator.getShake();
+  jolt.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0);
+  camera.position.add(jolt);
+  renderer.render(scene, camera);
+  camera.position.sub(jolt);
+});
+</script>
+</body>
+</html>

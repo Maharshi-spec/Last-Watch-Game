@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Last Watch — Bridges & Dock Viewer</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1c242b; font-family: system-ui, sans-serif; }
+    #label { position: fixed; top: 14px; left: 16px; color: #f6e7c8; background: rgba(20,16,14,0.72); padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="label">Road Bridge (70×8m), Foot Crossing (60×3m), Destroyed Bridge &amp; Dock</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createBridgesShowcase } from './bridges.model.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x28323b);
+    const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+    camera.position.set(0, 28, 72);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffe1b8, 0x3b2c22, 0.9));
+    const sun = new THREE.DirectionalLight(0xffcb8c, 1.8);
+    sun.position.set(40, 55, 30);
+    sun.castShadow = true;
+    scene.add(sun);
+
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, 110),
+      new THREE.MeshStandardMaterial({ color: 0x385869, roughness: 0.35 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    scene.add(water);
+
+    scene.add(createBridgesShowcase().root);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

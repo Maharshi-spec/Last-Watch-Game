@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ember test viewer</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none}
+  h1{margin:0;font-size:32px;border-bottom:3px solid #ff9a1f}
+  header p{margin:4px 0;font-size:13px;line-height:1.5}
+  nav{position:fixed;left:0;right:0;bottom:0;padding:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  button{font:inherit;font-size:14px;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#222;cursor:pointer}
+  button.on{background:#ff9a1f;border-color:#ff9a1f}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header><h1>Ember</h1><p>Fire walker, 2.2 m tall<br>Health 160 (half damage while glowing)<br>Speed 2.5 m/s, damage 20<br><span id="info"></span></p></header>
+<nav id="nav"></nav>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createEmber } from './ember.model.js';
+import { createEmberAnimator, EMBER_MODES } from './ember.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#fbfaf9');
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#6b6260', 2.2);
+const sun = new THREE.DirectionalLight('#ffffff', 2.4);
+sun.position.set(3, 5, 4);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+sun.shadow.mapSize.set(2048, 2048);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.18 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(hemi, sun, ground);
+
+const ember = createEmber();
+scene.add(ember.root);
+
+let audio = null;
+let hiss = null;
+let sound = false;
+
+function noise(dur, freq, vol, loop = false) {
+  const n = Math.floor(audio.sampleRate * dur);
+  const b = audio.createBuffer(1, n, audio.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = audio.createBufferSource();
+  const f = audio.createBiquadFilter();
+  const g = audio.createGain();
+  src.buffer = b;
+  src.loop = loop;
+  f.type = loop ? 'lowpass' : 'highpass';
+  f.frequency.value = freq;
+  g.gain.value = vol;
+  src.connect(f).connect(g).connect(audio.destination);
+  src.start();
+  return g;
+}
+
+const info = document.getElementById('info');
+const nav = document.getElementById('nav');
+const anims = {};
+
+const animator = createEmberAnimator(ember, {
+  effectsParent: scene,
+  onModeChange: m => {
+    for (const k in anims) anims[k].classList.toggle('on', k === m);
+  },
+  onTick: ({ dt, lit, dead, wet }) => {
+    if (sound && audio && Math.random() < dt * 7 * lit) noise(0.02, 2500, 0.25);
+    if (hiss) hiss.gain.value = sound ? 0.06 * (1 - dead) * (wet > 0 ? 2.5 : 1) : 0;
+    info.textContent = `${ember.triangleCount} triangles${wet > 0 ? `, dulled for ${Math.ceil(wet)} s` : ''}`;
+  }
+});
+
+function button(label, fn) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => fn(b);
+  nav.appendChild(b);
+  return b;
+}
+
+for (const m of EMBER_MODES) {
+  anims[m] = button(m, () => animator.setMode(m));
+}
+button('Hit by water', () => animator.hitByWater());
+button('Fire trail', b => {
+  const next = !animator.isFireTrail();
+  animator.setFireTrail(next);
+  b.classList.toggle('on', next);
+});
+
+function view(x, z) {
+  const far = Math.max(1, 1.1 / camera.aspect);
+  controls.target.set(0, 1.05, 0);
+  camera.position.set(x * far, 1.05 + 0.6 * far, z * far);
+  controls.update();
+}
+button('Hero view', () => view(3.2, 4.8));
+button('Front view', () => view(0, 5.8));
+button('Side view', () => view(5.8, 0));
+button('Back view', () => view(0, -5.8));
+
+let night = false;
+button('Night fog', b => {
+  night = !night;
+  b.classList.toggle('on', night);
+  scene.background.set(night ? '#2a3a55' : '#fbfaf9');
+  scene.fog = night ? new THREE.Fog('#2a3a55', 5, 16) : null;
+  hemi.intensity = night ? 0.7 : 2.2;
+  sun.intensity = night ? 0.6 : 2.4;
+});
+
+button('Sound', b => {
+  audio = audio || new AudioContext();
+  audio.resume();
+  hiss = hiss || noise(2, 700, 0, true);
+  sound = !sound;
+  b.classList.toggle('on', sound);
+});
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+view(3.2, 4.8);
+animator.setMode('Idle');
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  animator.update(Math.min(clock.getDelta(), 0.05));
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

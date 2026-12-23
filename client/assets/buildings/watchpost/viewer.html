@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Watchpost — Old Frontier Tower & Scrap Perimeter</title>
+<style>
+  :root {
+    --ink: #1a1412;
+    --timber: #4E3629;
+    --accent: #F2B632;
+    --red: #8B2E2A;
+    --ui-bg: rgba(255, 255, 255, 0.92);
+    --ui-border: rgba(26, 20, 18, 0.18);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink); background: #ffffff;
+    user-select: none; -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  body.explore canvas { cursor: crosshair; }
+
+  header {
+    position: fixed; left: 16px; top: 12px; pointer-events: none; z-index: 10;
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    padding: 10px 14px; border-radius: 8px; border: 1px solid var(--ui-border);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05); transition: background 0.3s, color 0.3s, border-color 0.3s;
+  }
+  body.night header { background: rgba(24, 32, 48, 0.86); color: #f4f6fa; border-color: rgba(255, 255, 255, 0.16); }
+  h1 { margin: 0; font-size: 26px; line-height: 1.08; letter-spacing: -0.02em; border-bottom: 3px solid var(--accent); padding-bottom: 3px; display: inline-block; }
+  header p { margin: 5px 0 0; font-size: 12.5px; line-height: 1.48; }
+  .sub { font-weight: 600; color: var(--timber); }
+  body.night .sub { color: var(--accent); }
+  .stat-row { font-variant-numeric: tabular-nums; font-size: 12px; opacity: 0.86; }
+
+  #compass-hud {
+    position: fixed; right: 16px; top: 12px; z-index: 10;
+    background: rgba(26, 20, 18, 0.90); color: #f6f1e7;
+    border: 1.5px solid rgba(242, 182, 50, 0.65); border-radius: 8px;
+    padding: 10px 14px; min-width: 210px; font-size: 12.5px;
+    backdrop-filter: blur(6px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22); display: none;
+  }
+  #compass-hud.open { display: block; }
+  .compass-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .compass-hdg { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+  .compass-elev { font-size: 12px; color: #d8cdb8; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .compass-list { margin: 0; padding: 6px 0 0; list-style: none; border-top: 1px solid rgba(255, 255, 255, 0.14); line-height: 1.55; font-variant-numeric: tabular-nums; }
+  .compass-list li { display: flex; justify-content: space-between; gap: 12px; }
+  .compass-close { background: none; border: none; color: #ccc; cursor: pointer; font-size: 15px; padding: 0 2px; }
+  .compass-close:hover { color: #fff; }
+
+  #explore-hint {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+    background: rgba(26, 20, 18, 0.86); color: #f7f3eb; padding: 6px 14px;
+    border-radius: 999px; font-size: 12px; pointer-events: none; display: none; white-space: nowrap;
+  }
+  body.explore #explore-hint { display: block; }
+  #reticle {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(26, 20, 18, 0.8);
+    pointer-events: none; z-index: 9; display: none;
+  }
+  body.explore #reticle { display: block; }
+
+  #scope-overlay {
+    position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none;
+    background: radial-gradient(circle at center, transparent 34%, rgba(16, 13, 11, 0.92) 60%);
+  }
+  #scope-overlay.active { display: block; }
+  #scope-overlay::before, #scope-overlay::after { content: ''; position: absolute; background: rgba(242, 182, 50, 0.55); }
+  #scope-overlay::before { left: 50%; top: 20%; bottom: 20%; width: 1px; }
+  #scope-overlay::after { top: 50%; left: 20%; right: 20%; height: 1px; }
+  .scope-label {
+    position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%);
+    background: rgba(26, 20, 18, 0.9); color: var(--accent); padding: 5px 14px;
+    border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em;
+  }
+
+  #prompt {
+    position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%) translateY(8px); z-index: 12;
+    background: rgba(26, 20, 18, 0.92); color: #fff; border: 1.5px solid var(--accent); border-radius: 999px;
+    padding: 7px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.16s ease, transform 0.16s ease;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #prompt.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  #prompt .key { background: var(--accent); color: var(--ink); font-weight: 800; font-size: 11.5px; padding: 2px 7px; border-radius: 5px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%) translateY(6px); z-index: 12;
+    background: rgba(26, 20, 18, 0.90); color: #f7f3eb; padding: 7px 14px; border-radius: 7px;
+    font-size: 12.5px; pointer-events: none; opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+    max-width: 90vw; text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  nav {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 10px 10px;
+    display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; z-index: 11; pointer-events: none;
+  }
+  nav button {
+    pointer-events: auto; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 11px;
+    border: 1px solid #c2bbb5; border-radius: 6px; background: var(--ui-bg); color: var(--ink);
+    cursor: pointer; backdrop-filter: blur(6px); transition: background 0.14s, border-color 0.14s, transform 0.1s;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.06);
+  }
+  nav button:hover { background: #fff; transform: translateY(-1px); }
+  nav button.view { background: rgba(236, 233, 230, 0.92); }
+  nav button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  nav button.primary:hover { background: #a43732; }
+  nav button.on { background: var(--accent); border-color: #d4961a; color: var(--ink); }
+  body.night nav button { background: rgba(30, 40, 60, 0.88); color: #eef2f6; border-color: rgba(255, 255, 255, 0.18); }
+  body.night nav button.view { background: rgba(40, 52, 76, 0.88); }
+  body.night nav button.on { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+
+  @media (max-width: 680px) {
+    header { left: 10px; top: 10px; padding: 8px 10px; }
+    h1 { font-size: 20px; }
+    header p { font-size: 11px; }
+    nav button { font-size: 11.5px; padding: 6px 8px; }
+    #explore-hint { display: none !important; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Watchpost</h1>
+  <p>
+    <span class="sub">12.0 m Old Frontier Tower &middot; 18.0 &times; 18.0 m Scrap Perimeter</span><br>
+    <span class="stat-row" id="stats">Loading...</span><br>
+    <span class="stat-row">Scale ref: 1.80 m figure</span>
+  </p>
+</header>
+
+<div id="explore-hint">WASD / Arrows: Move &middot; Shift: Sprint &middot; Space: Jump &middot; Click/Drag: Look &middot; E: Interact &middot; Esc: Exit</div>
+<div id="reticle"></div>
+<div id="scope-overlay"><div class="scope-label">WATCHSCOPE &mdash; 3.5&times; ZOOM &middot; PERIMETER CLEAR (PRESS E TO EXIT)</div></div>
+
+<div id="compass-hud">
+  <div class="compass-title">
+    <span>Bearing Table</span>
+    <button class="compass-close" id="compass-close" title="Close">&times;</button>
+  </div>
+  <div class="compass-hdg" id="compass-hdg">000&deg; N</div>
+  <div class="compass-elev" id="compass-elev">Elevation: 0.0 m</div>
+  <ul class="compass-list">
+    <li><span>North Pass</span><span>004&deg; N</span></li>
+    <li><span>East Timberline</span><span>092&deg; E</span></li>
+    <li><span>South Sliding Gate</span><span>180&deg; S</span></li>
+    <li><span>West Ridge</span><span>274&deg; W</span></li>
+  </ul>
+</div>
+
+<button id="prompt"><span class="key">E</span><span id="prompt-text">Interact</span></button>
+<div id="toast"></div>
+<nav id="nav"></nav>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createWatchpost } from './watchpost.model.js';
+import { createWatchpostAnimator } from './watchpost.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const DAY_BG = new THREE.Color('#ffffff');
+const NIGHT_BG = new THREE.Color('#1d2636');
+scene.background = DAY_BG.clone();
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 2.0;
+controls.maxDistance = 58;
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#7a756f', 1.85);
+const sun = new THREE.DirectionalLight('#fff8ee', 2.05);
+sun.position.set(16, 26, 18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 2, far: 72 });
+sun.shadow.bias = -0.0004;
+scene.add(hemi, sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Watchpost Model & Animator
+const watchpost = createWatchpost();
+scene.add(watchpost.root);
+const { B_HALF, GATE_HALF, DECK_Y } = watchpost.constants;
+
+document.getElementById('stats').textContent =
+  `${watchpost.stats.totalTris.toLocaleString()} tris · ${watchpost.stats.instancedMeshCount} InstancedMesh batches (${watchpost.stats.totalInstances} instances)`;
+
+// 1.80 m Measuring Person & Toggleable Scale Ruler (viewer reference)
+const flat = hex => new THREE.MeshStandardMaterial({ color: hex, flatShading: true, roughness: 0.88 });
+const personMat = flat('#2E3238');
+const rulerInk = flat('#1a1412');
+const rulerAccent = flat('#8B2E2A');
+
+function addRefBox(geo, mat, parent, opts = {}) {
+  const m = new THREE.Mesh(geo, mat);
+  if (opts.pos) m.position.set(...opts.pos);
+  if (opts.rot) m.rotation.set(...opts.rot);
+  m.castShadow = opts.castShadow ?? true;
+  if (opts.outline !== false) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 22), watchpost.outlineMat));
+  parent.add(m);
+  return m;
+}
+
+const personGroup = new THREE.Group();
+personGroup.position.set(-3.6, 0, 11.4);
+personGroup.rotation.y = 0.38;
+scene.add(personGroup);
+
+addRefBox(new THREE.BoxGeometry(0.15, 0.84, 0.16), personMat, personGroup, { pos: [-0.11, 0.42, 0] });
+addRefBox(new THREE.BoxGeometry(0.15, 0.84, 0.16), personMat, personGroup, { pos: [0.11, 0.42, 0] });
+addRefBox(new THREE.BoxGeometry(0.44, 0.64, 0.22), personMat, personGroup, { pos: [0, 1.16, 0] });
+addRefBox(new THREE.BoxGeometry(0.12, 0.56, 0.12), personMat, personGroup, { pos: [-0.29, 1.12, 0], rot: [0, 0, 0.08] });
+addRefBox(new THREE.BoxGeometry(0.12, 0.56, 0.12), personMat, personGroup, { pos: [0.29, 1.14, 0.06], rot: [-0.25, 0, -0.08] });
+addRefBox(new THREE.BoxGeometry(0.24, 0.28, 0.24), personMat, personGroup, { pos: [0, 1.66, 0] });
+addRefBox(new THREE.BoxGeometry(0.32, 0.42, 0.18), watchpost.materials.timberDark, personGroup, { pos: [0, 1.18, -0.18] });
+addRefBox(new THREE.CylinderGeometry(0.02, 0.025, 1.62, 5), watchpost.materials.timberMid, personGroup, { pos: [0.36, 0.81, 0.14], rot: [0.06, 0, 0] });
+
+const rulerGroup = new THREE.Group();
+rulerGroup.visible = false;
+scene.add(rulerGroup);
+
+addRefBox(new THREE.BoxGeometry(0.05, 12.0, 0.05), rulerInk, rulerGroup, { pos: [4.8, 6.0, 0], castShadow: false, outline: false });
+for (let m = 0; m <= 12; m++) {
+  const major = m % 2 === 0;
+  addRefBox(new THREE.BoxGeometry(major ? 0.55 : 0.30, 0.04, 0.04), major ? rulerAccent : rulerInk, rulerGroup, {
+    pos: [4.8 - (major ? 0.27 : 0.15), m, 0], castShadow: false, outline: false
+  });
+}
+addRefBox(new THREE.BoxGeometry(0.03, 1.80, 0.03), rulerAccent, rulerGroup, { pos: [-4.15, 0.90, 11.4], castShadow: false, outline: false });
+addRefBox(new THREE.BoxGeometry(0.36, 0.03, 0.03), rulerAccent, rulerGroup, { pos: [-3.98, 1.80, 11.4], castShadow: false, outline: false });
+addRefBox(new THREE.BoxGeometry(0.36, 0.03, 0.03), rulerAccent, rulerGroup, { pos: [-3.98, 0.015, 11.4], castShadow: false, outline: false });
+
+// Procedural Web Audio
+let soundEnabled = false;
+let audioCtx = null;
+function getAudio() {
+  if (!soundEnabled) return null;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function playClick(freq = 440) {
+  const ctx = getAudio(); if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(freq, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(freq * 0.55, ctx.currentTime + 0.07);
+  g.gain.setValueAtTime(0.11, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.08);
+}
+function playWoodCreak(freq = 200) {
+  const ctx = getAudio(); if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(freq, ctx.currentTime);
+  o.frequency.linearRampToValueAtTime(freq * 0.72, ctx.currentTime + 0.22);
+  g.gain.setValueAtTime(0.06, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.24);
+}
+function playMetalSlide(opening) {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime, dur = 0.55;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / d.length) * Math.PI);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(opening ? 620 : 480, now); f.Q.value = 3.5;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.14, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  src.connect(f).connect(g).connect(ctx.destination); src.start(now);
+}
+function playStep(wood) {
+  const ctx = getAudio(); if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime((wood ? 185 : 105) + Math.random() * 28, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(48, ctx.currentTime + 0.06);
+  g.gain.setValueAtTime(0.08, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.065);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.07);
+}
+function playRadioDispatch(on) {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime;
+  (on ? [780, 780, 1040, 880] : [520, 340]).forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(f, now + i * 0.09);
+    g.gain.setValueAtTime(0.045, now + i * 0.09); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.07);
+    o.connect(g).connect(ctx.destination); o.start(now + i * 0.09); o.stop(now + i * 0.09 + 0.08);
+  });
+}
+
+// Animator & Interactions
+const nav = document.getElementById('nav');
+const promptEl = document.getElementById('prompt');
+const promptText = document.getElementById('prompt-text');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+}
+
+let scopeActive = false;
+const animator = createWatchpostAnimator(watchpost);
+
+function triggerInteract(id) {
+  if (id === 'gate') {
+    const open = animator.toggleGate();
+    gateBtn.textContent = open ? 'Gate: Open' : 'Gate: Closed';
+    gateBtn.classList.toggle('on', open);
+    playMetalSlide(open);
+    showToast(open ? 'Double Sliding Metal Gate opening...' : 'Double Sliding Metal Gate closing...');
+  } else if (id === 'campfire') {
+    const on = animator.toggleFire();
+    playClick(on ? 480 : 210);
+    showToast(on ? 'Campfire stoked — kettle simmering' : 'Campfire doused');
+  } else if (id === 'scope') {
+    scopeActive = !scopeActive;
+    document.getElementById('scope-overlay').classList.toggle('active', scopeActive);
+    camera.fov = scopeActive ? 14 : 40;
+    camera.updateProjectionMatrix();
+    playClick(scopeActive ? 680 : 340);
+    showToast(scopeActive ? 'Watchscope 3.5× — South approach & scrap perimeter clear' : 'Watchscope closed');
+  } else if (id === 'tent') {
+    playClick(390);
+    showToast('Ground Tent — Sleeping mat dry, spare rations & gear pack stowed.');
+  } else if (id === 'table') {
+    const hud = document.getElementById('compass-hud');
+    const open = hud.classList.toggle('open');
+    playClick(520);
+    showToast(open ? 'Bearing Table opened — live compass active' : 'Bearing Table closed');
+  } else if (id === 'radio') {
+    const on = animator.toggleRadio();
+    playRadioDispatch(on);
+    showToast(on ? 'Radio ON — "Watchpost 4: Courtyard & sliding gate secure. Over."' : 'Field Radio powered off');
+  } else if (id === 'storage') {
+    const open = animator.toggleBox();
+    playWoodCreak(open ? 290 : 195);
+    showToast(open ? 'Storage Box opened — Signal flares & rations' : 'Storage Box closed');
+  } else if (id === 'bed') {
+    const nextNight = !animator.getState().nightMode;
+    setNight(nextNight);
+    playClick(380);
+    showToast(nextNight ? 'Rested until nightfall — Lantern watch active' : 'Rested until morning — Studio daylight');
+  } else if (id === 'lantern') {
+    const on = animator.toggleLanterns();
+    playClick(on ? 620 : 260);
+    showToast(on ? 'Oil Lanterns lit' : 'Oil Lanterns extinguished');
+  }
+}
+
+// Explore Mode (WASD + stairs + gate collision)
+let exploreMode = false;
+const player = { pos: new THREE.Vector3(0, 0, 12.2), vy: 0, yaw: 0, pitch: 0.08, bob: 0, stepTimer: 0 };
+const keys = {};
+
+function updatePlayer(dt) {
+  const fwd = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  const str = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  const speed = (keys['ShiftLeft'] || keys['ShiftRight'] ? 5.6 : 3.4) * (player.pos.y > 0.5 ? 0.78 : 1.0);
+  const { gateSlide } = animator.getState();
+
+  if (fwd || str) {
+    const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+    const vx = -sin * fwd + cos * str, vz = -cos * fwd - sin * str;
+    const len = Math.hypot(vx, vz) || 1;
+    let nx = player.pos.x + (vx / len) * speed * dt;
+    let nz = player.pos.z + (vz / len) * speed * dt;
+
+    if (player.pos.y < 0.9) {
+      const margin = 0.55;
+      const openHalf = gateSlide > 0.7 ? (GATE_HALF - 0.35) : 0;
+      const inOpenGate = Math.abs(nx) < openHalf;
+      const wasIn = Math.abs(player.pos.x) < B_HALF && Math.abs(player.pos.z) < B_HALF;
+
+      if (Math.abs(nz - B_HALF) < margin && !inOpenGate) {
+        nz = player.pos.z < B_HALF ? B_HALF - margin : B_HALF + margin;
+      }
+      if (wasIn) {
+        nx = THREE.MathUtils.clamp(nx, -B_HALF + margin, B_HALF - margin);
+        if (nz < -B_HALF + margin) nz = -B_HALF + margin;
+      } else {
+        if (Math.abs(nx) < B_HALF + margin && Math.abs(nz) < B_HALF + margin && !(inOpenGate && nz > B_HALF - margin)) {
+          const dx = Math.abs(player.pos.x) - (B_HALF + margin);
+          const dz = Math.abs(player.pos.z) - (B_HALF + margin);
+          if (dx > dz) nx = Math.sign(player.pos.x || 1) * (B_HALF + margin);
+          else nz = Math.sign(player.pos.z || 1) * (B_HALF + margin);
+        }
+        nx = THREE.MathUtils.clamp(nx, -22, 22);
+        nz = THREE.MathUtils.clamp(nz, -22, 22);
+      }
+
+      for (const [fx, fz] of [[-2.0, -2.0], [2.0, -2.0], [-2.0, 2.0], [2.0, 2.0]]) {
+        const dx = nx - fx, dz = nz - fz, d = Math.hypot(dx, dz);
+        if (d < 0.68 && d > 0.001) { nx = fx + (dx / d) * 0.68; nz = fz + (dz / d) * 0.68; }
+      }
+    }
+
+    if (player.pos.y >= DECK_Y - 0.25) {
+      const wall = 1.40, pad = 0.22;
+      const wasInCabin = Math.abs(player.pos.x) < wall && Math.abs(player.pos.z) < wall;
+      const inDoorX = Math.abs(nx) < 0.36;
+      if (wasInCabin) {
+        nx = THREE.MathUtils.clamp(nx, -wall + pad, wall - pad);
+        if (nz > wall - pad) nz = wall - pad;
+        if (nz < -wall + pad && !inDoorX) nz = -wall + pad;
+      } else if (Math.abs(nx) < wall + pad && Math.abs(nz) < wall + pad && !(inDoorX && nz < -wall + pad)) {
+        const dx = Math.abs(player.pos.x) - (wall + pad);
+        const dz = Math.abs(player.pos.z) - (wall + pad);
+        if (dx > dz) nx = Math.sign(player.pos.x || 1) * (wall + pad);
+        else nz = Math.sign(player.pos.z || 1) * (wall + pad);
+      }
+    }
+
+    const nextY = watchpost.resolveSurfaceY(nx, nz, player.pos.y);
+    if (nextY !== null) {
+      player.pos.x = nx;
+      player.pos.z = nz;
+      if (player.vy === 0) player.pos.y += (nextY - player.pos.y) * Math.min(1, dt * 16);
+    }
+
+    player.bob += dt * 10;
+    player.stepTimer += dt;
+    if (player.stepTimer > 0.38 && player.vy === 0) { player.stepTimer = 0; playStep(player.pos.y > 0.2); }
+  } else {
+    player.bob = 0;
+  }
+
+  const floorY = watchpost.resolveSurfaceY(player.pos.x, player.pos.z, player.pos.y) ?? 0;
+  if (keys['Space'] && Math.abs(player.pos.y - floorY) < 0.08 && player.vy === 0) player.vy = 4.6;
+  if (player.vy !== 0 || player.pos.y > floorY + 0.02) {
+    player.vy -= 14.0 * dt;
+    player.pos.y += player.vy * dt;
+    if (player.pos.y <= floorY) { player.pos.y = floorY; player.vy = 0; }
+  }
+
+  camera.position.set(player.pos.x, player.pos.y + 1.65 + Math.sin(player.bob) * 0.04, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+}
+
+let dragging = false, lastX = 0, lastY = 0;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2(-99, -99);
+let hoveredInteractable = null, activeInteractable = null;
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  lastX = e.clientX; lastY = e.clientY;
+  if (exploreMode) {
+    dragging = true;
+    if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+      try { renderer.domElement.requestPointerLock(); } catch (_) {}
+    }
+  }
+});
+window.addEventListener('pointermove', e => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  if (exploreMode) {
+    if (document.pointerLockElement === renderer.domElement) {
+      player.yaw -= e.movementX * 0.0024;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0024, -1.3, 1.3);
+    } else if (dragging) {
+      player.yaw -= (e.clientX - lastX) * 0.0045;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - (e.clientY - lastY) * 0.0045, -1.3, 1.3);
+      lastX = e.clientX; lastY = e.clientY;
+    }
+  }
+});
+window.addEventListener('pointerup', e => {
+  if (exploreMode) dragging = false;
+  else if (Math.hypot(e.clientX - lastX, e.clientY - lastY) < 6 && hoveredInteractable) triggerInteract(hoveredInteractable.id);
+});
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE') {
+    if (scopeActive) triggerInteract('scope');
+    else if (activeInteractable) triggerInteract(activeInteractable.id);
+  }
+  if (e.code === 'Escape' && exploreMode) setExploreMode(false);
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+promptEl.addEventListener('click', () => { if (activeInteractable) triggerInteract(activeInteractable.id); });
+document.getElementById('compass-close').addEventListener('click', () => document.getElementById('compass-hud').classList.remove('open'));
+
+function addBtn(label, fn, cls = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (cls) b.className = cls;
+  b.addEventListener('click', () => fn(b));
+  nav.appendChild(b);
+  return b;
+}
+
+const exploreBtn = addBtn('Explore (WASD)', () => setExploreMode(!exploreMode), 'primary');
+
+function setExploreMode(on) {
+  exploreMode = on;
+  document.body.classList.toggle('explore', on);
+  exploreBtn.classList.toggle('on', on);
+  exploreBtn.textContent = on ? 'Exit Explore' : 'Explore (WASD)';
+  controls.enabled = !on;
+  if (on) {
+    if (animator.getState().cutawayMode) setCutaway(false);
+    player.pos.set(0, 0, 12.2);
+    player.vy = 0; player.yaw = 0; player.pitch = 0.08;
+    showToast('Explore mode — press E at the Sliding Metal Gate to enter & climb the stairs!');
+  } else {
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (scopeActive) triggerInteract('scope');
+    camera.rotation.set(0, 0, 0);
+    setView(19.5, 13.5, 22.5, 0, 4.8, 0);
+  }
+}
+
+function setView(x, y, z, tx = 0, ty = 4.8, tz = 0) {
+  if (exploreMode) setExploreMode(false);
+  controls.target.set(tx, ty, tz);
+  camera.position.set(x, y, z);
+  controls.update();
+}
+
+addBtn('Hero', () => { setCutaway(false); setView(19.5, 13.5, 22.5, 0, 4.8, 0); }, 'view');
+addBtn('Front', () => { setCutaway(false); setView(0, 6.2, 28.0, 0, 5.2, 0); }, 'view');
+addBtn('Side', () => { setCutaway(false); setView(28.0, 6.2, 0, 0, 5.2, 0); }, 'view');
+addBtn('Back', () => { setCutaway(false); setView(0, 6.2, -28.0, 0, 5.2, 0); }, 'view');
+addBtn('Top', () => { setCutaway(false); setView(0, 36.0, 0.05, 0, 3.0, 0); }, 'view');
+addBtn('Interior', () => { setCutaway(true); setView(4.4, 11.2, 4.4, -0.2, 8.4, -0.2); }, 'view');
+addBtn('Sliding Gate', () => { setCutaway(false); setView(5.6, 3.6, 15.8, 0, 1.5, 8.8); }, 'view');
+addBtn('Camp & Tent', () => { setCutaway(false); setView(10.5, 4.2, 8.6, 4.6, 1.0, 3.0); }, 'view');
+
+const gateBtn = addBtn('Gate: Closed', () => triggerInteract('gate'));
+const cutawayBtn = addBtn('Cutaway', () => setCutaway(!animator.getState().cutawayMode));
+function setCutaway(on) { animator.setCutaway(on); cutawayBtn.classList.toggle('on', on); }
+
+const outlineBtn = addBtn('Outlines', () => {
+  const next = !animator.getState().outlinesVisible;
+  animator.setOutlinesVisible(next);
+  outlineBtn.classList.toggle('on', next);
+});
+outlineBtn.classList.add('on');
+
+const rulerBtn = addBtn('Scale Ruler', () => {
+  rulerGroup.visible = !rulerGroup.visible;
+  rulerBtn.classList.toggle('on', rulerGroup.visible);
+});
+
+const nightBtn = addBtn('Day/Night', () => setNight(!animator.getState().nightMode));
+function setNight(on) {
+  animator.setNightMode(on);
+  document.body.classList.toggle('night', on);
+  nightBtn.classList.toggle('on', on);
+  scene.background.copy(on ? NIGHT_BG : DAY_BG);
+  hemi.intensity = on ? 0.42 : 1.85;
+  sun.color.set(on ? '#8da8d4' : '#fff8ee');
+  sun.intensity = on ? 0.38 : 2.05;
+}
+
+const soundBtn = addBtn('Sound', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.classList.toggle('on', soundEnabled);
+  if (soundEnabled) playClick(540);
+});
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+setView(19.5, 13.5, 22.5, 0, 4.8, 0);
+
+const clock = new THREE.Clock();
+const camDir = new THREE.Vector3();
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  activeInteractable = null;
+  if (exploreMode) {
+    updatePlayer(dt);
+    let bestD = Infinity;
+    for (const item of watchpost.interactables) {
+      const d = player.pos.distanceTo(item.anchor);
+      if (d <= item.radius && d < bestD) { bestD = d; activeInteractable = item; }
+    }
+  } else {
+    controls.update();
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(watchpost.root.children, true);
+    hoveredInteractable = null;
+    for (const h of hits) {
+      if (h.object.userData && h.object.userData.interactId) {
+        hoveredInteractable = animator.getInteractable(h.object.userData.interactId);
+        break;
+      }
+    }
+    activeInteractable = hoveredInteractable;
+  }
+
+  animator.setActiveInteractable(activeInteractable);
+  animator.update(dt, t);
+
+  if (activeInteractable) {
+    promptText.textContent = activeInteractable.getLabel();
+    promptEl.classList.add('show');
+  } else {
+    promptEl.classList.remove('show');
+  }
+
+  if (document.getElementById('compass-hud').classList.contains('open')) {
+    camera.getWorldDirection(camDir);
+    const deg = (Math.round((Math.atan2(camDir.x, -camDir.z) * 180) / Math.PI) + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    document.getElementById('compass-hdg').textContent = `${String(deg).padStart(3, '0')}° ${dirs[Math.round(deg / 45) % 8]}`;
+    document.getElementById('compass-elev').textContent = `Elevation: ${(exploreMode ? player.pos.y : camera.position.y).toFixed(1)} m`;
+  }
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

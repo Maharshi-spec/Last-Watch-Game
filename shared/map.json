@@ -1,0 +1,154 @@
+{
+  "name": "Valley of the Forgotten",
+  "version": "5.0.0",
+  "dimensions": {
+    "width": 2500,
+    "height": 2000,
+    "playable": { "minX": 100, "maxX": 2400, "minY": 100, "maxY": 1900 },
+    "worldOffset": { "x": 1250, "y": 1000 },
+    "gridCellSize": 5,
+    "chunkSize": 100,
+    "waterLevel": 6.2
+  },
+  "sizes": {
+    "riverWidth": { "min": 40, "max": 55, "fordDepth": 1.0 },
+    "silentLakeRadius": 105,
+    "lakeBackplateau": { "width": 180, "depth": 85, "height": 15.0 },
+    "mainRoadWidth": 7,
+    "secondaryRoadWidth": 5,
+    "trailWidth": 2,
+    "roadBridge": { "length": 70, "width": 8 },
+    "footCrossing": { "length": 60, "width": 3 },
+    "watchpost": { "towerHeight": 12, "clearingRadius": 30 },
+    "waterfall": { "drop": 25, "plungePoolDiameter": 30 },
+    "mountainRing": { "width": 100, "minHeight": 80, "maxHeight": 150 },
+    "trees": {
+      "pine": { "min": 8, "max": 14 },
+      "broadleaf": { "min": 6, "max": 9 },
+      "darkForestPine": { "min": 12, "max": 18 }
+    }
+  },
+  "watchposts": [
+    { "id": 1,  "name": "Post 1: North Ridge",      "X": 650,  "Y": 1200, "elev": 64, "clearingRadius": 30 },
+    { "id": 2,  "name": "Post 2: West Peak",        "X": 175,  "Y": 825,  "elev": 48, "clearingRadius": 30 },
+    { "id": 3,  "name": "Post 3: East Ridge",       "X": 1650, "Y": 950,  "elev": 52, "clearingRadius": 30 },
+    { "id": 4,  "name": "Post 4: Southwest",        "X": 150,  "Y": 200,  "elev": 42, "clearingRadius": 30 },
+    { "id": 5,  "name": "Post 5: Southeast",        "X": 975,  "Y": 175,  "elev": 40, "clearingRadius": 30 },
+    { "id": 6,  "name": "Post 6: Central Crossing", "X": 1290, "Y": 650,  "elev": 22, "clearingRadius": 30 },
+    { "id": 7,  "name": "Post 7: Far North",        "X": 280,  "Y": 1600, "elev": 72, "clearingRadius": 30 },
+    { "id": 8,  "name": "Post 8: Northern Shelf",   "X": 1180, "Y": 1770, "elev": 68, "clearingRadius": 30 },
+    { "id": 9,  "name": "Post 9: Eastern Rise",     "X": 2240, "Y": 1180, "elev": 58, "clearingRadius": 30 },
+    { "id": 10, "name": "Post 10: South Reach",     "X": 2180, "Y": 240,  "elev": 44, "clearingRadius": 30 }
+  ],
+  "pois": [
+    { "id": "village",      "name": "Ruined Village",       "X": 450,  "Y": 600,  "footprint": [140, 110], "clearedRadius": 90 },
+    { "id": "cabin",        "name": "Warden Cabin",         "X": 325,  "Y": 375,  "footprint": [14, 9],    "clearedRadius": 18 },
+    { "id": "crash",        "name": "Western Crash Site",   "X": 175,  "Y": 475,  "footprint": [30, 20],   "clearedRadius": 30 },
+    { "id": "bunker",       "name": "Main Bunker",          "X": 425,  "Y": 225,  "footprint": [14, 10],   "clearedRadius": 25 },
+    { "id": "alpha",        "name": "Bunker Alpha",         "X": 1100, "Y": 600,  "footprint": [8, 8],     "clearedRadius": 15 },
+    { "id": "factory",      "name": "Factory",              "X": 750,  "Y": 275,  "footprint": [90, 60],   "clearedRadius": 70 },
+    { "id": "airfield",     "name": "Abandoned Airfield",   "X": 980,  "Y": 1080, "footprint": [360, 120], "clearedRadius": 180, "clearWholeFootprint": true },
+    { "id": "drill",        "name": "Deep Drill Site",      "X": 350,  "Y": 740,  "footprint": [60, 60],   "clearedRadius": 55 },
+    { "id": "car",          "name": "Wrecked Car",          "X": 600,  "Y": 150,  "footprint": [5, 2],     "clearedRadius": 8 },
+    { "id": "northcamp",    "name": "North Ridge Camp",     "X": 820,  "Y": 1530, "footprint": [30, 25],   "clearedRadius": 30 },
+    { "id": "highland",     "name": "Highland Observatory", "X": 1430, "Y": 1660, "footprint": [20, 20],   "clearedRadius": 30 },
+    { "id": "timber",       "name": "Timberfall Camp",      "X": 2260, "Y": 650,  "footprint": [40, 30],   "clearedRadius": 35 },
+    { "id": "eastruins",    "name": "Eastern Ruins",        "X": 2350, "Y": 1690, "footprint": [50, 40],   "clearedRadius": 35 },
+    { "id": "ranger",       "name": "South Reach Station",  "X": 1810, "Y": 190,  "footprint": [24, 16],   "clearedRadius": 25 },
+    { "id": "hospital",     "name": "Field Hospital",       "X": 1250, "Y": 1150, "footprint": [40, 28],   "clearedRadius": 35 },
+    { "id": "school",       "name": "Hill School",          "X": 700,  "Y": 1380, "footprint": [36, 24],   "clearedRadius": 32 },
+    { "id": "church",       "name": "Old Church",           "X": 350,  "Y": 1350, "footprint": [22, 14],   "clearedRadius": 26 },
+    { "id": "graveyard",    "name": "Graveyard",            "X": 950,  "Y": 1350, "footprint": [40, 35],   "clearedRadius": 30 },
+    { "id": "pump",         "name": "Pump Station",         "X": 1500, "Y": 880,  "footprint": [20, 16],   "clearedRadius": 24 },
+    { "id": "firestation",  "name": "Fire Station",         "X": 1550, "Y": 250,  "footprint": [30, 22],   "clearedRadius": 30 },
+    { "id": "farmhouse",    "name": "Farmhouse",            "X": 1250, "Y": 300,  "footprint": [24, 18],   "clearedRadius": 26 },
+    { "id": "radiotower",   "name": "Radio Tower Ruins",    "X": 2000, "Y": 1050, "footprint": [18, 18],   "clearedRadius": 25 }
+  ],
+  "hydrology": {
+    "lake": { "X": 1710, "Y": 420, "R": 105 },
+    "lakePlateau": { "X": 1710, "Y": 620, "halfX": 90, "halfY": 42.5, "height": 15.0 },
+    "waterfall": { "lipX": 2398, "lipY": 1095, "poolX": 2376, "poolY": 1084, "poolR": 18, "drop": 25.0 },
+    "riverCtrl": [
+      [2500, 1120], [2380, 1085], [2160, 980], [1900, 875],
+      [1650, 800], [1380, 750], [1100, 750], [830, 795],
+      [580, 865], [340, 925], [130, 980], [0, 1010]
+    ],
+    "fords": [
+      { "X": 470, "Y": 895, "R": 26, "depth": 1.0 },
+      { "X": 1080, "Y": 752, "R": 26, "depth": 1.0 }
+    ]
+  },
+  "bridges": {
+    "central": { "X": 1370, "Y": 750, "label": "Central Valley Bridge", "length": 70, "width": 8, "yaw": 0.08, "kind": "road" },
+    "crossings": [
+      { "X": 650, "Y": 845, "label": "Western Crossing", "length": 60, "width": 3, "yaw": -0.22, "kind": "foot" },
+      { "X": 2040, "Y": 920, "label": "Eastern Crossing", "length": 60, "width": 3, "yaw": 0.36, "kind": "foot" }
+    ],
+    "exit": { "X": 625, "Y": 40, "label": "Destroyed Exit Bridge", "length": 40, "width": 8 }
+  },
+  "roads": {
+    "main": [
+      [625, 0], [625, 40], [612, 95], [600, 150], [620, 260], [655, 380],
+      [675, 475], [880, 535], [1100, 600], [1290, 650], [1370, 750],
+      [1600, 710], [1840, 680], [2110, 610], [2380, 520]
+    ],
+    "secondary": [
+      [[655, 380], [560, 480], [450, 600]],
+      [[620, 260], [685, 268], [750, 275]],
+      [[620, 260], [520, 240], [425, 225]],
+      [[1370, 750], [1345, 920], [1250, 1150], [1140, 1120], [980, 1080]],
+      [[1370, 750], [1500, 880], [1650, 950], [1920, 1080], [2240, 1180]],
+      [[1370, 750], [1500, 610], [1550, 250], [1810, 190]],
+      [[280, 1600], [520, 1500], [820, 1530]],
+      [[2110, 610], [2260, 650], [2350, 830], [2240, 1180]]
+    ],
+    "trails": [
+      [[1290, 650], [1370, 750]],
+      [[675, 475], [665, 675], [650, 845], [645, 1030], [650, 1200]],
+      [[980, 1080], [820, 1135], [650, 1200]],
+      [[650, 1200], [700, 1380], [820, 1530]],
+      [[350, 1350], [500, 1280], [650, 1200]],
+      [[700, 1380], [950, 1350], [1250, 1150]],
+      [[450, 600], [310, 720], [175, 825]],
+      [[450, 600], [400, 670], [350, 740]],
+      [[425, 225], [285, 210], [150, 200]],
+      [[750, 275], [865, 220], [975, 175]],
+      [[975, 175], [1120, 240], [1250, 300], [1400, 280], [1550, 250]],
+      [[820, 1530], [1050, 1710], [1180, 1770]],
+      [[1180, 1770], [1430, 1660], [1700, 1490]],
+      [[2240, 1180], [2320, 1450], [2350, 1690]],
+      [[2000, 1050], [2040, 920], [1840, 680]],
+      [[2000, 1050], [2120, 1115], [2240, 1180]],
+      [[1710, 520], [1930, 600], [2110, 610]],
+      [[280, 1600], [160, 1380], [150, 1080]]
+    ]
+  },
+  "regions": {
+    "darkForest": { "X": 1920, "Y": 1510, "RX": 435, "RY": 380, "areaHa": 52, "treesPerHa": 220, "targetTrees": 11500, "mix": "darkPine" },
+    "northHighlands": { "X": 1020, "Y": 1580, "RX": 640, "RY": 315, "areaHa": 63, "treesPerHa": 100, "targetTrees": 6300, "mix": "pine" },
+    "westernWoods": { "minX": 100, "maxX": 700, "minY": 200, "maxY": 800, "areaHa": 36, "treesPerHa": 120, "targetTrees": 4300, "mix": "pineBroadleaf" },
+    "aspenGrove": { "X": 880, "Y": 370, "RX": 150, "RY": 150, "areaHa": 7, "treesPerHa": 120, "targetTrees": 850, "mix": "aspenBirch" },
+    "lakeShoreRing": { "X": 1710, "Y": 420, "innerR": 112, "outerR": 185, "areaHa": 7, "treesPerHa": 150, "targetTrees": 1000, "mix": "mixed" },
+    "copperRidge": { "X": 2120, "Y": 420, "RX": 380, "RY": 285, "areaHa": 34, "treesPerHa": 60, "targetTrees": 2000, "mix": "orangeBroadleaf" },
+    "burnedSnags": { "X": 350, "Y": 740, "R": 126, "areaHa": 5, "treesPerHa": 50, "targetTrees": 250, "mix": "dead" },
+    "everywhereElse": { "areaHa": 180, "treesPerHa": 50, "targetTrees": 9000, "mix": "mixedMeadows" },
+    "totalTargetTrees": 35200
+  },
+  "scenicSpots": {
+    "overlook":     { "label": "Pine Overlook Trail",     "X": 642,  "Y": 405,  "yaw": 0.42,  "pitch": -0.02, "onTower": false },
+    "waterfall":    { "label": "Eastern Waterfall",       "X": 2440, "Y": 1095, "yaw": 1.57,  "pitch": 0.04,  "onTower": false },
+    "darkforest":   { "label": "Dark Forest",             "X": 1920, "Y": 1510, "yaw": 0.65,  "pitch": 0.08,  "onTower": false },
+    "lake":         { "label": "Silent Lake Shore",       "X": 1710, "Y": 319,  "yaw": 0.02,  "pitch": 0.02,  "onTower": false },
+    "aspen":        { "label": "Aspen & Birch Grove",     "X": 882,  "Y": 368,  "yaw": 0.55,  "pitch": 0.08,  "onTower": false },
+    "gorge":        { "label": "West River Canyon Gorge", "X": 120,  "Y": 990,  "yaw": 1.25,  "pitch": 0.04,  "onTower": false },
+    "burned":       { "label": "Burned Snags & Fireweed", "X": 350,  "Y": 740,  "yaw": -0.35, "pitch": 0.05,  "onTower": false },
+    "tower1":       { "label": "Post 1: North Ridge Deck","X": 650,  "Y": 1200, "yaw": 3.12,  "pitch": -0.10, "onTower": true },
+    "bridge":       { "label": "Central Valley Bridge",   "X": 1370, "Y": 750,  "yaw": 0.0,   "pitch": 0.0,   "onTower": false },
+    "northcamp":    { "label": "North Ridge Camp",        "X": 820,  "Y": 1530, "yaw": 0.55,  "pitch": 0.03,  "onTower": false },
+    "westcrossing": { "label": "Western River Crossing",  "X": 650,  "Y": 845,  "yaw": 0.0,   "pitch": 0.0,   "onTower": false },
+    "eastcrossing": { "label": "Eastern River Crossing",  "X": 2040, "Y": 920,  "yaw": 0.3,   "pitch": 0.0,   "onTower": false },
+    "highland":     { "label": "Highland Observatory",    "X": 1430, "Y": 1660, "yaw": 0.7,   "pitch": -0.03, "onTower": false },
+    "lakeplateau":  { "label": "Lake Backplateau",        "X": 1710, "Y": 620,  "yaw": 3.14159, "pitch": 0.1, "onTower": false },
+    "wardencabin":  { "label": "Warden Cabin",            "X": 328.5,"Y": 388,  "yaw": 3.14159, "pitch": -0.04, "onTower": false }
+  }
+}

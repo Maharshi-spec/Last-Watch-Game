@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Warden Cabin — 10m × 6m Firewatch Diorama</title>
+<style>
+  :root {
+    --ink: #241712;
+    --amber: #e8a840;
+    --rust: #b5482e;
+    --ivory: #f5efe4;
+    --charcoal: rgba(24, 21, 19, 0.80);
+    --border: rgba(245, 239, 228, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    color: var(--ivory); background: #f5e8d6;
+    user-select: none; -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  body.explore canvas { cursor: crosshair; }
+
+  header {
+    position: fixed; left: 16px; top: 14px; z-index: 10; pointer-events: none;
+    background: var(--charcoal); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 11px 16px; border-radius: 12px; border: 1px solid var(--border);
+    box-shadow: 0 8px 28px rgba(24, 17, 12, 0.22); max-width: 310px;
+  }
+  h1 {
+    margin: 0; font-size: 21px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em;
+    color: var(--ivory); border-bottom: 2.5px solid var(--amber); padding-bottom: 4px; display: inline-block;
+  }
+  header p { margin: 6px 0 0; font-size: 11.5px; line-height: 1.48; color: rgba(245, 239, 228, 0.82); }
+  .stats { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--amber); font-size: 11px; }
+
+  #explore-hint {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+    background: var(--charcoal); color: var(--ivory); border: 1px solid var(--border);
+    padding: 6px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 500;
+    pointer-events: none; display: none; white-space: nowrap; backdrop-filter: blur(8px);
+  }
+  body.explore #explore-hint { display: block; }
+
+  #reticle {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255, 255, 255, 0.9); border: 1px solid rgba(36, 23, 18, 0.85);
+    pointer-events: none; z-index: 9; display: none;
+  }
+  body.explore #reticle { display: block; }
+
+  #prompt {
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%) translateY(8px); z-index: 12;
+    background: var(--charcoal); color: var(--ivory); border: 1.5px solid #F2B632; border-radius: 999px;
+    padding: 7px 16px; font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.30);
+    cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.16s ease, transform 0.16s ease;
+    display: flex; align-items: center; gap: 8px; backdrop-filter: blur(8px);
+  }
+  #prompt.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  #prompt .key { background: #F2B632; color: #241712; font-weight: 800; font-size: 11px; padding: 2px 7px; border-radius: 5px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%) translateY(6px); z-index: 12;
+    background: rgba(24, 21, 19, 0.90); color: var(--ivory); border: 1px solid rgba(232, 168, 64, 0.4);
+    padding: 7px 15px; border-radius: 999px; font-size: 12px; font-weight: 500; pointer-events: none;
+    opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease; max-width: 90vw; text-align: center; backdrop-filter: blur(8px);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  nav {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 10px 12px;
+    display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; z-index: 11; pointer-events: none;
+  }
+  nav button {
+    pointer-events: auto; font: inherit; font-size: 11.8px; font-weight: 600;
+    padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--charcoal); color: var(--ivory); cursor: pointer;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16); transition: background 0.14s, transform 0.1s;
+  }
+  nav button:hover { background: rgba(44, 38, 34, 0.92); transform: translateY(-1px); }
+  nav button.view { background: rgba(34, 29, 26, 0.78); }
+  nav button.primary { background: var(--rust); border-color: rgba(255, 200, 160, 0.35); color: #fff; }
+  nav button.primary:hover { background: #cb5438; }
+  nav button.on { background: var(--amber); border-color: var(--amber); color: #241712; }
+  .sep { width: 1px; height: 22px; background: rgba(245, 239, 228, 0.22); align-self: center; margin: 0 3px; }
+
+  #journal-modal {
+    position: fixed; inset: 0; z-index: 30; background: rgba(20, 15, 12, 0.58);
+    backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  #journal-modal.open { display: flex; }
+  .journal-card {
+    background: #f4ebd8; color: #2a1e16; max-width: 490px; width: 100%;
+    border-radius: 14px; border: 3px solid #4e3322; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42); padding: 20px 24px 18px;
+  }
+  .journal-head { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid rgba(78, 51, 34, 0.22); padding-bottom: 10px; margin-bottom: 12px; }
+  .journal-head h2 { margin: 0; font-size: 19px; letter-spacing: -0.01em; color: #362216; }
+  .journal-sub { font-size: 11px; font-weight: 700; color: #9c3f28; text-transform: uppercase; letter-spacing: 0.06em; }
+  .journal-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .jtab { font: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 11px; border-radius: 999px; border: 1.5px solid #bfa988; background: #eae0cc; color: #4a3424; cursor: pointer; }
+  .jtab.active { background: #4e3322; border-color: #4e3322; color: #f4ebd8; }
+  .journal-body { font-size: 13.8px; line-height: 1.62; color: #362418; min-height: 116px; }
+  .journal-body p { margin: 0 0 10px; }
+  .journal-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(78, 51, 34, 0.16); }
+  .journal-sig { font-style: italic; font-size: 12px; color: #6e4e37; }
+  .journal-close { font: inherit; font-size: 12.5px; font-weight: 700; padding: 7px 16px; border-radius: 8px; border: none; background: #4e3322; color: #f4ebd8; cursor: pointer; }
+  .journal-close:hover { background: #311f14; }
+
+  @media (max-width: 720px) {
+    header { left: 10px; top: 10px; padding: 8px 12px; max-width: 240px; }
+    h1 { font-size: 17px; } header p { font-size: 10.5px; }
+    nav button { font-size: 10.8px; padding: 6px 9px; }
+    .sep, #explore-hint { display: none !important; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<header>
+  <h1>Warden Cabin</h1>
+  <p>
+    10.0 &times; 6.0 &times; 3.5 m &middot; Firewatch Diorama
+    <span class="stats" id="stats">Loading geometry...</span>
+  </p>
+</header>
+
+<div id="explore-hint">WASD / Arrows: Move &middot; Shift: Sprint &middot; Click/Drag: Look &middot; E: Interact &middot; Esc: Exit</div>
+<div id="reticle"></div>
+
+<button id="prompt"><span class="key">E</span><span id="prompt-text">Interact</span></button>
+<div id="toast"></div>
+<nav id="nav"></nav>
+
+<div id="journal-modal" role="dialog" aria-modal="true" aria-labelledby="journal-title">
+  <div class="journal-card">
+    <div class="journal-head">
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" fill="#4e3322" stroke="#d8a242" stroke-width="2.2"/>
+        <path d="M20 5 L23.5 16.5 L35 20 L23.5 23.5 L20 35 L16.5 23.5 L5 20 L16.5 16.5 Z" fill="#d8a242"/>
+        <circle cx="20" cy="20" r="3" fill="#4e3322"/>
+      </svg>
+      <div>
+        <div class="journal-sub" id="journal-date">Day 14 &middot; North Ridge</div>
+        <h2 id="journal-title">Warden's Journal</h2>
+      </div>
+    </div>
+    <div class="journal-tabs" id="journal-tabs">
+      <button class="jtab active" data-entry="0">Day 14</button>
+      <button class="jtab" data-entry="1">Day 29</button>
+      <button class="jtab" data-entry="2">Day 41</button>
+    </div>
+    <div class="journal-body" id="journal-body"></div>
+    <div class="journal-foot">
+      <span class="journal-sig">&mdash; Two Forks Sector, Cabin 01</span>
+      <button class="journal-close" id="journal-close">Close (Esc)</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createWardenCabin } from './cabin.model.js';
+import { createWardenCabinAnimator } from './cabin.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const PRESETS = [
+  { name: 'Golden Hour', bg: '#f5e8d6', hemiSky: '#7594b3', hemiGround: '#4e3224', hemiInt: 1.05, sunCol: '#ffc87a', sunInt: 2.35, sunPos: [10.5, 6.8, 12.2], glassEmissive: 0.25, beamOpacity: 0.17, dustOpacity: 0.72, lampBoost: 1.0 },
+  { name: 'Day',         bg: '#f7f5f2', hemiSky: '#ffffff', hemiGround: '#87786a', hemiInt: 1.55, sunCol: '#fff7e8', sunInt: 2.05, sunPos: [9.0, 14.0, 11.0], glassEmissive: 0.10, beamOpacity: 0.08, dustOpacity: 0.35, lampBoost: 0.55 },
+  { name: 'Sunset',      bg: '#e99c6e', hemiSky: '#8c698c', hemiGround: '#422823', hemiInt: 0.92, sunCol: '#ff7e42', sunInt: 2.55, sunPos: [-12.0, 4.2, 9.5], glassEmissive: 0.55, beamOpacity: 0.24, dustOpacity: 0.85, lampBoost: 1.35 },
+  { name: 'Night',       bg: '#171f33', hemiSky: '#3b4e78', hemiGround: '#1a1b24', hemiInt: 0.45, sunCol: '#9eb8e8', sunInt: 0.42, sunPos: [-9.0, 12.0, -8.0], glassEmissive: 0.95, beamOpacity: 0.0, dustOpacity: 0.45, lampBoost: 1.95 }
+];
+let presetIdx = 0;
+scene.background = new THREE.Color(PRESETS[0].bg);
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 1.6;
+controls.maxDistance = 30.0;
+
+const hemi = new THREE.HemisphereLight('#7594b3', '#4e3224', 1.05);
+const sun = new THREE.DirectionalLight('#ffc87a', 2.35);
+sun.position.set(10.5, 6.8, 12.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 38 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.025;
+scene.add(hemi, sun);
+
+const floorPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.ShadowMaterial({ opacity: 0.22 })
+);
+floorPlane.rotation.x = -Math.PI / 2;
+floorPlane.receiveShadow = true;
+scene.add(floorPlane);
+
+const cabin = createWardenCabin();
+scene.add(cabin.root);
+
+// Ruler overlay
+const rulerGroup = new THREE.Group();
+rulerGroup.visible = false;
+scene.add(rulerGroup);
+const rInk = new THREE.MeshStandardMaterial({ color: '#241712', flatShading: true });
+const rAcc = new THREE.MeshStandardMaterial({ color: '#e8a840', flatShading: true });
+const rPers = new THREE.MeshStandardMaterial({ color: '#2d3138', flatShading: true });
+const addRBox = (x0, x1, y0, y1, z0, z1, mat) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), mat);
+  m.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+  rulerGroup.add(m);
+};
+addRBox(5.68, 5.74, 0.0, 3.50, 0.0, 0.06, rInk);
+for (let m = 0; m <= 3.5; m += 0.5) addRBox(5.46, 5.68, m, m + 0.04, -0.02, 0.04, m % 1 === 0 ? rAcc : rInk);
+addRBox(-5.0, 5.0, 0.01, 0.04, 4.18, 4.24, rAcc);
+addRBox(-3.98, -3.84, 0.0, 0.84, 4.48, 4.62, rPers);
+addRBox(-3.76, -3.62, 0.0, 0.84, 4.48, 4.62, rPers);
+addRBox(-4.01, -3.59, 0.84, 1.48, 4.44, 4.66, rPers);
+addRBox(-3.92, -3.68, 1.52, 1.80, 4.43, 4.67, rPers);
+
+document.getElementById('stats').textContent =
+  `${cabin.stats.tris.toLocaleString()} tris · ${cabin.stats.instancedBatches} InstancedMesh batches (${cabin.stats.totalInstances} instances)`;
+
+// Audio & Toast & Journal UI
+let soundOn = false, audioCtx = null;
+function getAudio() {
+  if (!soundOn) return null;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  } catch (_) { return null; }
+}
+function playClick(freq = 500) {
+  const ctx = getAudio(); if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(freq, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(freq * 0.5, ctx.currentTime + 0.06);
+  g.gain.setValueAtTime(0.1, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.07);
+}
+function playCreak(freq = 210) {
+  const ctx = getAudio(); if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(freq, ctx.currentTime);
+  o.frequency.linearRampToValueAtTime(freq * 0.72, ctx.currentTime + 0.22);
+  g.gain.setValueAtTime(0.05, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.24);
+}
+
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+const JOURNAL_ENTRIES = [
+  { date: 'Day 14 · North Ridge', body: '<p>The cabin smells of dry cedar and woodsmoke. I tightened the storm hinges on the front door and pinned the new topographic route to Two Forks.</p><p>Keep the porch lantern lit after dusk so anyone crossing the clearing spots the steps cleanly.</p>' },
+  { date: 'Day 29 · Smoke Line', body: '<p>Thin haze drifted past the back window around 16:00. Typewriter dispatch sent—radio check confirmed clear visibility from the west lookout.</p><p>Stowed spare flares, rope, and oil inside the iron-bound crate next to the desk.</p>' },
+  { date: 'Day 41 · Radio Check', body: '<p>Stove draws beautifully once the flue warms up. Red kettle whistles loud enough to hear from the bottom of the porch stairs.</p><p>Golden hour through the study window makes this whole ridge feel ten miles from anywhere.</p>' }
+];
+const jBody = document.getElementById('journal-body');
+const jDate = document.getElementById('journal-date');
+function showJournalEntry(idx) {
+  jDate.textContent = JOURNAL_ENTRIES[idx].date;
+  jBody.innerHTML = JOURNAL_ENTRIES[idx].body;
+  document.querySelectorAll('.jtab').forEach((b, i) => b.classList.toggle('active', i === idx));
+}
+showJournalEntry(0);
+document.querySelectorAll('.jtab').forEach(b => b.onclick = () => showJournalEntry(Number(b.dataset.entry)));
+document.getElementById('journal-close').onclick = () => document.getElementById('journal-modal').classList.remove('open');
+
+function applyPreset(i) {
+  presetIdx = i;
+  const p = PRESETS[i];
+  scene.background.set(p.bg);
+  hemi.color.set(p.hemiSky); hemi.groundColor.set(p.hemiGround); hemi.intensity = p.hemiInt;
+  sun.color.set(p.sunCol); sun.intensity = p.sunInt; sun.position.set(...p.sunPos);
+  cabin.materials.glass.emissiveIntensity = p.glassEmissive;
+  cabin.parts.beamMat.uniforms.uOpacity.value = p.beamOpacity;
+  cabin.parts.dustMat.opacity = p.dustOpacity;
+  anim.state.lampBoost = p.lampBoost;
+  anim.state.showBeams = i !== 3;
+  timeBtn.textContent = `Time: ${p.name}`;
+}
+function cyclePreset() { applyPreset((presetIdx + 1) % PRESETS.length); }
+
+const anim = createWardenCabinAnimator(cabin, {
+  onToast: showToast,
+  onOpenJournal: () => document.getElementById('journal-modal').classList.add('open'),
+  onCycleTime: cyclePreset,
+  playClick,
+  playCreak
+});
+
+let exploreMode = false;
+const player = { pos: new THREE.Vector3(-2.45, 0, 5.4), yaw: 0, pitch: 0.04, bob: 0 };
+const keys = {};
+function floorHeightAt(x, z) {
+  if (x >= -5.0 && x <= 5.0 && z >= -3.0 && z <= 3.0) return 0.48;
+  if (x >= -3.18 && x <= -1.72 && z > 3.0 && z <= 3.92) return (1 - (z - 3.0) / 0.92) * 0.48;
+  return 0.0;
+}
+function updatePlayer(dt) {
+  const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const str = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const speed = (keys.ShiftLeft || keys.ShiftRight) ? 5.0 : 3.2;
+  if (fwd || str) {
+    const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+    const vx = -sin * fwd + cos * str, vz = -cos * fwd - sin * str;
+    const len = Math.hypot(vx, vz) || 1;
+    let nx = THREE.MathUtils.clamp(player.pos.x + (vx / len) * speed * dt, -11, 11);
+    let nz = THREE.MathUtils.clamp(player.pos.z + (vz / len) * speed * dt, -10, 10);
+    const inDoorX = nx > -2.78 && nx < -1.92;
+    const wasInside = player.pos.z < 1.1 && player.pos.x > -4.88 && player.pos.x < 4.88 && player.pos.z > -2.88;
+    if (Math.abs(nz - 1.1) < 0.24 && player.pos.x < -1.2) {
+      if (!(inDoorX && anim.state.doorOpen)) nz = player.pos.z < 1.1 ? 0.86 : 1.34;
+    }
+    if (wasInside) {
+      nx = THREE.MathUtils.clamp(nx, -4.65, 4.65);
+      nz = THREE.MathUtils.clamp(nz, -2.65, 2.65);
+    }
+    player.pos.x = nx; player.pos.z = nz;
+    player.pos.y += (floorHeightAt(nx, nz) - player.pos.y) * Math.min(1, dt * 16);
+    player.bob += dt * (speed > 4 ? 13 : 9);
+  } else player.bob = 0;
+
+  camera.position.set(player.pos.x, player.pos.y + 1.65 + Math.sin(player.bob) * 0.032, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+}
+
+let dragging = false, lastX = 0, lastY = 0;
+const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(-99, -99);
+let hovered = null, active = null;
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  lastX = e.clientX; lastY = e.clientY;
+  const r = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+  if (exploreMode) {
+    dragging = true;
+    if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+      try { renderer.domElement.requestPointerLock(); } catch (_) {}
+    }
+  }
+});
+window.addEventListener('pointermove', e => {
+  const r = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+  if (exploreMode) {
+    if (document.pointerLockElement === renderer.domElement) {
+      player.yaw -= e.movementX * 0.0024;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0024, -1.25, 1.25);
+    } else if (dragging) {
+      player.yaw -= (e.clientX - lastX) * 0.0045;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - (e.clientY - lastY) * 0.0045, -1.25, 1.25);
+      lastX = e.clientX; lastY = e.clientY;
+    }
+  }
+});
+window.addEventListener('pointerup', e => {
+  if (exploreMode) dragging = false;
+  else if (Math.hypot(e.clientX - lastX, e.clientY - lastY) < 6 && hovered) anim.triggerInteract(hovered.id);
+});
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE' && active) anim.triggerInteract(active.id);
+  if (e.code === 'Escape') {
+    document.getElementById('journal-modal').classList.remove('open');
+    if (exploreMode) setExplore(false);
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+const nav = document.getElementById('nav');
+const promptEl = document.getElementById('prompt');
+const promptText = document.getElementById('prompt-text');
+promptEl.onclick = () => { if (active) anim.triggerInteract(active.id); };
+
+function addBtn(label, fn, cls = '') {
+  const b = document.createElement('button');
+  b.textContent = label; if (cls) b.className = cls;
+  b.onclick = () => fn(b); nav.appendChild(b); return b;
+}
+function addSep() { const d = document.createElement('div'); d.className = 'sep'; nav.appendChild(d); }
+
+function setRoofMode(s) {
+  anim.setRoofState(s);
+  roofBtn.textContent = s === 0 ? 'Roof: Full' : (s === 1 ? 'Roof: Cutaway' : 'Roof: Off');
+  roofBtn.classList.toggle('on', s > 0);
+}
+function setView(x, y, z, tx = 0, ty = 1.55, tz = 0) {
+  if (exploreMode) setExplore(false);
+  controls.target.set(tx, ty, tz);
+  camera.position.set(x, y, z);
+  controls.update();
+}
+const exploreBtn = addBtn('Explore (WASD)', () => setExplore(!exploreMode), 'primary');
+function setExplore(on) {
+  exploreMode = on;
+  document.body.classList.toggle('explore', on);
+  exploreBtn.classList.toggle('on', on);
+  exploreBtn.textContent = on ? 'Exit Explore' : 'Explore (WASD)';
+  controls.enabled = !on;
+  if (on) {
+    setRoofMode(0);
+    player.pos.set(-2.45, 0, 5.4); player.yaw = 0; player.pitch = 0.04;
+    showToast('Explore Mode — walk up the porch steps & press E to interact!');
+  } else {
+    if (document.pointerLockElement) document.exitPointerLock();
+    camera.rotation.set(0, 0, 0);
+    setView(-9.6, 5.6, 12.2, 0, 1.55, 0);
+  }
+}
+
+addSep();
+addBtn('Hero', () => { setRoofMode(0); setView(-9.6, 5.6, 12.2, 0, 1.55, 0); }, 'view');
+addBtn('Porch', () => { setRoofMode(0); setView(-5.2, 2.4, 6.8, -2.5, 1.4, 1.2); }, 'view');
+addBtn('Front', () => { setRoofMode(0); setView(0, 2.8, 14.8, 0, 1.55, 0); }, 'view');
+addBtn('Side R', () => { setRoofMode(0); setView(14.8, 2.8, 0, 0, 1.55, 0); }, 'view');
+addBtn('Back', () => { setRoofMode(0); setView(0, 2.8, -14.8, 0, 1.55, 0); }, 'view');
+addBtn('Side L', () => { setRoofMode(0); setView(-14.8, 2.8, 0, 0, 1.55, 0); }, 'view');
+addBtn('Top', () => { setRoofMode(0); setView(0, 19.0, 0.05, 0, 1.0, 0); }, 'view');
+addBtn('Interior', () => { setRoofMode(1); setView(-1.8, 6.2, 9.2, 0.2, 1.15, -0.4); }, 'view');
+
+addSep();
+const roofBtn = addBtn('Roof: Full', () => setRoofMode((anim.state.roofState + 1) % 3));
+const timeBtn = addBtn('Time: Golden Hour', cyclePreset);
+let edgesVisible = true;
+const outBtn = addBtn('Outlines', () => {
+  edgesVisible = !edgesVisible;
+  cabin.allEdges.forEach(l => l.visible = edgesVisible);
+  outBtn.classList.toggle('on', edgesVisible);
+});
+outBtn.classList.add('on');
+const rulerBtn = addBtn('Ruler', () => {
+  rulerGroup.visible = !rulerGroup.visible;
+  rulerBtn.classList.toggle('on', rulerGroup.visible);
+});
+const soundBtn = addBtn('Sound', () => {
+  soundOn = !soundOn;
+  soundBtn.classList.toggle('on', soundOn);
+  if (soundOn) playClick(540);
+});
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+setView(-9.6, 5.6, 12.2, 0, 1.55, 0);
+applyPreset(0);
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  active = null;
+  if (exploreMode) {
+    updatePlayer(dt);
+    let best = Infinity;
+    for (const it of cabin.interactables) {
+      const d = player.pos.distanceTo(it.anchor);
+      if (d < it.radius && d < best) { best = d; active = it; }
+    }
+  } else {
+    controls.update();
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(cabin.cabinRoot.children, true);
+    hovered = null;
+    for (const h of hits) {
+      if (h.object.userData && h.object.userData.interactId) {
+        hovered = cabin.interactables.find(it => it.id === h.object.userData.interactId) || null;
+        break;
+      }
+    }
+    active = hovered;
+  }
+
+  anim.update(dt, t, active);
+
+  if (active) {
+    promptText.textContent = anim.getInteractLabel(active);
+    promptEl.classList.add('show');
+  } else {
+    promptEl.classList.remove('show');
+  }
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

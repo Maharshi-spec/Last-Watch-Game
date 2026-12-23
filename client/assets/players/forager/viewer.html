@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warden: Forager</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;font:14px system-ui,sans-serif;color:#222}
+canvas{display:block;touch-action:none}
+header{position:fixed;top:12px;left:14px}h1{margin:0;font-size:24px}
+nav{position:fixed;bottom:10px;left:0;right:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:0 8px}
+button{border:1px solid #ccc;background:#fff;border-radius:6px;padding:7px 11px;cursor:pointer}
+button.on{background:#5FA85A;border-color:#5FA85A;color:#fff}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>Forager</h1><div id="info"></div></header>
+<nav id="ui"></nav>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { createForager } from './forager.model.js';
+import { createForagerAnimator, ANIMS } from './forager.anim.js';
+
+const { sin, cos, PI, max, min } = Math;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 50);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777066, 2.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(2, 4, 3);
+scene.add(sun);
+
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 24), new THREE.MeshBasicMaterial({ color: 0xe6e3de }));
+shadow.rotation.x = -PI / 2;
+shadow.scale.y = 0.6;
+scene.add(shadow);
+
+const warden = createForager();
+scene.add(warden.root);
+
+let yaw = 0;
+let dist = 4.2;
+
+const ui = document.getElementById('ui');
+function button(label, fn) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = fn;
+  ui.appendChild(b);
+  return b;
+}
+
+let animButtons = [];
+let fpButton = null;
+
+const animator = createForagerAnimator(warden, {
+  onChange: ({ name, first }) => {
+    animButtons.forEach(b => b.classList.toggle('on', b.textContent === name));
+    if (fpButton) fpButton.classList.toggle('on', first);
+  }
+});
+
+animButtons = Object.keys(ANIMS).map(n => button(n, () => animator.play(n)));
+[['Front', 0], ['Side', PI / 2], ['Back', PI]].forEach(([l, a]) => button(l, () => { yaw = a; setView(false); }));
+fpButton = button('First person', () => setView(!animator.isFirstPerson()));
+
+button('Download .glb', () => {
+  warden.lines.forEach(l => l.removeFromParent());
+  const toon = warden.body.map(m => m.material);
+  warden.body.forEach(m => {
+    m.material = new THREE.MeshStandardMaterial({
+      color: m.material.color,
+      roughness: 1,
+      side: m.material.side,
+      transparent: m.material.transparent,
+      opacity: m.material.opacity
+    });
+  });
+  const done = () => warden.body.forEach((m, i) => { m.material = toon[i]; m.add(warden.lines[i]); });
+  new GLTFExporter().parse(warden.root, buf => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf]));
+    a.download = 'forager.glb';
+    a.click();
+    done();
+  }, done, { binary: true, animations: animator.getExportClips() });
+});
+
+function setView(fp) {
+  shadow.visible = !fp;
+  camera.fov = fp ? 70 : 30;
+  resize();
+  animator.setFirstPerson(fp);
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+const el = renderer.domElement;
+el.onpointermove = e => { if (e.buttons) yaw -= e.movementX * 0.01; };
+el.onwheel = e => { dist = min(max(dist + e.deltaY * 0.003, 2), 8); };
+
+document.getElementById('info').textContent = `${warden.triangleCount} triangles`;
+setView(false);
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  animator.update(min(clock.getDelta(), 0.05));
+  if (animator.isFirstPerson()) {
+    camera.position.set(0, 1.62, -0.04);
+    camera.lookAt(0, 1.25, 0.8);
+  } else {
+    const d = dist * max(1, 0.8 / camera.aspect);
+    camera.position.set(sin(yaw) * d, 1.1, cos(yaw) * d);
+    camera.lookAt(0, 0.9, 0);
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

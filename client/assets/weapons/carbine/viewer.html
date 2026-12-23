@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Warden Carbine — 3D Asset Viewer</title>
+<style>
+  :root {
+    --ink: #1a1716;
+    --wood: #7A5230;
+    --steel: #2B2D30;
+    --stripe: #C83E2B;
+    --flare: #FF8C2E;
+    --bullet: #F5C72E;
+    --bullet-bright: #FFE033;
+    --ui-bg: rgba(255, 255, 255, 0.92);
+    --ui-border: rgba(26, 23, 22, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #ffffff;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  header {
+    position: fixed;
+    left: 16px;
+    top: 14px;
+    pointer-events: none;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    padding: 11px 15px;
+    border-radius: 10px;
+    border: 1px solid var(--ui-border);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    min-width: 264px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    border-bottom: 3px solid var(--flare);
+    padding-bottom: 4px;
+    display: inline-block;
+  }
+  .specs { margin: 6px 0 0; font-size: 11.8px; line-height: 1.48; color: #3a3634; font-variant-numeric: tabular-nums; }
+  .specs strong { color: var(--ink); font-weight: 700; }
+  .ammo-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(26, 23, 22, 0.10); }
+  .ammo-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+  .ammo-label { color: #5b5552; }
+  .ammo-count { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .ammo-count .spare { font-size: 12px; font-weight: 600; color: #6b6561; }
+  .pips { display: flex; gap: 4px; margin-top: 6px; }
+  .pip {
+    width: 10px; height: 16px; border-radius: 5px 5px 2px 2px;
+    background: linear-gradient(to bottom, var(--bullet-bright) 0%, var(--bullet) 45%, #d6a218 100%);
+    border: 1px solid rgba(26, 23, 22, 0.55);
+    transition: opacity 0.16s ease, transform 0.16s ease, background 0.16s ease;
+  }
+  .pip.empty { background: #ece9e5; border-color: rgba(26, 23, 22, 0.18); transform: scaleY(0.75); opacity: 0.55; }
+  .reload-wrap { margin-top: 7px; display: none; }
+  .reload-wrap.active { display: block; }
+  .reload-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--stripe); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+  .reload-track { width: 100%; height: 5px; background: #e7e3de; border-radius: 999px; overflow: hidden; }
+  .reload-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--flare), var(--bullet-bright)); border-radius: 999px; }
+  #btn-restock {
+    pointer-events: auto; margin-top: 8px; width: 100%; padding: 6px 10px;
+    font: inherit; font-size: 12px; font-weight: 700; border-radius: 6px;
+    border: 1.5px solid var(--flare); background: #fff6ec; color: var(--ink);
+    cursor: pointer; display: none;
+  }
+  #btn-restock.show { display: block; }
+  #btn-restock:hover { background: var(--flare); color: #fff; }
+  #toast {
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%) translateY(6px);
+    background: rgba(26, 23, 22, 0.90); color: #fff;
+    border: 1.5px solid rgba(255, 140, 46, 0.7); padding: 7px 16px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; pointer-events: none; opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease; z-index: 12; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  nav {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px 14px;
+    display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; align-items: center;
+    z-index: 11; pointer-events: none;
+  }
+  .sep { width: 1px; height: 24px; background: rgba(26, 23, 22, 0.18); margin: 0 2px; }
+  nav button {
+    pointer-events: auto; font: inherit; font-size: 13.5px; font-weight: 700; padding: 8px 15px;
+    border: 1.5px solid #c5bfba; border-radius: 8px; background: var(--ui-bg); color: var(--ink);
+    cursor: pointer; backdrop-filter: blur(6px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+  }
+  nav button:hover { background: #ffffff; border-color: #8f8882; transform: translateY(-1px); }
+  nav button:active { transform: translateY(0); }
+  nav button.fire-btn { background: var(--stripe); border-color: var(--stripe); color: #ffffff; }
+  nav button.fire-btn:hover { background: #db4833; border-color: #db4833; }
+  nav button.on { background: var(--flare); border-color: #e0761c; color: var(--ink); }
+  nav button.sound-btn { font-size: 12.5px; padding: 8px 12px; background: rgba(240, 237, 234, 0.92); }
+  nav button.pulse { animation: reloadPulse 0.55s ease-in-out 2; }
+  @keyframes reloadPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 140, 46, 0.0); border-color: #c5bfba; }
+    50% { box-shadow: 0 0 0 6px rgba(255, 140, 46, 0.45); border-color: var(--flare); }
+  }
+  @media (max-width: 680px) {
+    header { left: 10px; top: 10px; padding: 9px 11px; min-width: 220px; }
+    h1 { font-size: 19px; }
+    nav button { padding: 7px 10px; font-size: 12px; }
+    .sep { display: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<header>
+  <h1>Warden Carbine</h1>
+  <div class="specs">
+    <div>Length: <strong>1.00 m</strong> &middot; Gun: <strong id="tri-count">...</strong> / 400 tris</div>
+    <div>Bullet: <strong>20 DMG</strong> &middot; 1 shot/s &middot; Range 60 m</div>
+    <div>Throw Reload: <strong>4 DMG</strong> (2/10) &middot; ~12 m &middot; 2.5 s</div>
+  </div>
+  <div class="ammo-box">
+    <div class="ammo-row">
+      <span class="ammo-label">AMMO</span>
+      <span class="ammo-count"><span id="mag-val">8</span> <span class="spare">/ <span id="spare-val">40</span></span></span>
+    </div>
+    <div class="pips" id="pips"></div>
+    <div class="reload-wrap" id="reload-wrap">
+      <div class="reload-meta">
+        <span id="reload-phase">DETACHING CYLINDER</span>
+        <span id="reload-time">2.5s</span>
+      </div>
+      <div class="reload-track"><div class="reload-fill" id="reload-fill"></div></div>
+    </div>
+    <button id="btn-restock">Restock (40)</button>
+  </div>
+</header>
+
+<div id="toast"></div>
+
+<nav>
+  <button id="btn-fire" class="fire-btn">Fire</button>
+  <button id="btn-reload">Reload (Throw)</button>
+  <span class="sep"></span>
+  <button id="btn-mode-gun" class="on">Gun Only</button>
+  <button id="btn-mode-atk">On Person: Attacking</button>
+  <button id="btn-mode-back">On Person: Back Right</button>
+  <span class="sep"></span>
+  <button id="btn-sound" class="sound-btn on">Sound: On</button>
+</nav>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  createCarbine,
+  createAmmoCylinder,
+  addOutlinedMesh,
+  createStrapRibbonGeo
+} from './carbine.model.js';
+import { createCarbineAnimator, CARBINE_CONFIG } from './carbine.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#ffffff');
+
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 160);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.45;
+controls.maxDistance = 18.0;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#8c8680', 1.7);
+const keyLight = new THREE.DirectionalLight('#fffaf2', 1.95);
+keyLight.position.set(3.2, 6.5, 4.4);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+Object.assign(keyLight.shadow.camera, { left: -4.5, right: 14.0, top: 4.5, bottom: -4.5, near: 0.5, far: 28 });
+keyLight.shadow.bias = -0.0004;
+const rimLight = new THREE.DirectionalLight('#eaf2ff', 0.6);
+rimLight.position.set(-3.5, 2.5, -3.5);
+scene.add(hemi, keyLight, rimLight);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Carbine model
+const carbine = createCarbine();
+scene.add(carbine.root);
+document.getElementById('tri-count').textContent = carbine.triangleCount;
+
+// 1.80 m test person for On Person modes
+const flat = (hex, opts = {}) => new THREE.MeshStandardMaterial({
+  color: hex, flatShading: true, roughness: opts.roughness ?? 0.85, metalness: opts.metalness ?? 0.06
+});
+const PERSON_MAT = {
+  coat: flat('#465249', { roughness: 0.88 }),
+  pants: flat('#383D45', { roughness: 0.90 }),
+  boots: flat('#25272A', { roughness: 0.85 }),
+  skin: flat('#D8B092', { roughness: 0.86 }),
+  belt: flat('#35261D', { roughness: 0.88 }),
+  vest: flat('#333835', { roughness: 0.88 }),
+  cap: flat('#2E2A27', { roughness: 0.90 })
+};
+
+const personGroup = new THREE.Group();
+personGroup.visible = false;
+scene.add(personGroup);
+
+const addP = (geo, mat, parent, opts = {}) => addOutlinedMesh(geo, mat, parent, carbine.materials.outlineShell, opts);
+
+for (const side of [-1, 1]) {
+  const z = side * 0.11;
+  addP(new THREE.BoxGeometry(0.24, 0.16, 0.13), PERSON_MAT.boots, personGroup, { pos: [0.04, 0.08, z], shell: 0.005 });
+  addP(new THREE.BoxGeometry(0.15, 0.72, 0.14), PERSON_MAT.pants, personGroup, { pos: [0, 0.50, z], shell: 0.005 });
+}
+
+const upperBody = new THREE.Group();
+upperBody.position.set(0, 0.86, 0);
+personGroup.add(upperBody);
+
+addP(new THREE.BoxGeometry(0.24, 0.58, 0.42), PERSON_MAT.coat, upperBody, { pos: [0, 0.29, 0], shell: 0.005 });
+addP(new THREE.BoxGeometry(0.27, 0.34, 0.36), PERSON_MAT.vest, upperBody, { pos: [0.005, 0.32, 0], shell: 0.004 });
+addP(new THREE.BoxGeometry(0.27, 0.07, 0.44), PERSON_MAT.belt, upperBody, { pos: [0, 0.05, 0], shell: 0.003 });
+
+for (const px of [-0.04, 0.05]) {
+  const pouch = createAmmoCylinder(carbine.materials, false);
+  pouch.scale.setScalar(0.52);
+  pouch.rotation.set(0, 0, -Math.PI / 2);
+  pouch.position.set(px, 0.04, -0.24);
+  upperBody.add(pouch);
+}
+
+addP(new THREE.BoxGeometry(0.12, 0.09, 0.03), carbine.materials.stripe, upperBody, { pos: [0, 0.47, -0.22], shell: 0 });
+addP(new THREE.BoxGeometry(0.12, 0.09, 0.03), carbine.materials.stripe, upperBody, { pos: [0, 0.47, 0.22], shell: 0 });
+
+addP(new THREE.BoxGeometry(0.10, 0.08, 0.10), PERSON_MAT.skin, upperBody, { pos: [0, 0.61, 0], shell: 0.004 });
+addP(new THREE.BoxGeometry(0.21, 0.24, 0.20), PERSON_MAT.skin, upperBody, { pos: [0.01, 0.76, 0], shell: 0.005 });
+addP(new THREE.BoxGeometry(0.23, 0.08, 0.22), PERSON_MAT.cap, upperBody, { pos: [0.005, 0.90, 0], shell: 0.004 });
+addP(new THREE.BoxGeometry(0.10, 0.03, 0.20), PERSON_MAT.boots, upperBody, { pos: [0.13, 0.87, 0], shell: 0.003 });
+
+const leftArm = new THREE.Group();
+leftArm.position.set(0.01, 0.49, -0.26);
+upperBody.add(leftArm);
+addP(new THREE.BoxGeometry(0.11, 0.44, 0.11), PERSON_MAT.coat, leftArm, { pos: [0, -0.20, 0], shell: 0.004 });
+addP(new THREE.BoxGeometry(0.09, 0.10, 0.09), PERSON_MAT.skin, leftArm, { pos: [0, -0.45, 0], shell: 0.003 });
+
+const rightArm = new THREE.Group();
+rightArm.position.set(0.01, 0.49, 0.26);
+upperBody.add(rightArm);
+addP(new THREE.BoxGeometry(0.11, 0.44, 0.11), PERSON_MAT.coat, rightArm, { pos: [0, -0.20, 0], shell: 0.004 });
+addP(new THREE.BoxGeometry(0.09, 0.10, 0.09), PERSON_MAT.skin, rightArm, { pos: [0, -0.45, 0], shell: 0.003 });
+
+const wornStrapMesh = new THREE.Mesh(new THREE.BufferGeometry(), carbine.materials.strap);
+wornStrapMesh.castShadow = true;
+wornStrapMesh.visible = false;
+scene.add(wornStrapMesh);
+
+const strapPts = Array.from({ length: 6 }, () => new THREE.Vector3());
+let currentMode = 'gun';
+
+function updateWornStrap() {
+  if (currentMode === 'gun') return;
+  carbine.gunRoot.updateMatrixWorld(true);
+  upperBody.updateMatrixWorld(true);
+
+  if (currentMode === 'attacking') {
+    strapPts[0].copy(carbine.parts.frontSwivel).applyMatrix4(carbine.gunRoot.matrixWorld);
+    strapPts[1].set(0.17, 0.44, -0.15).applyMatrix4(upperBody.matrixWorld);
+    strapPts[2].set(-0.01, 0.60, -0.17).applyMatrix4(upperBody.matrixWorld);
+    strapPts[3].set(-0.14, 0.36, 0.04).applyMatrix4(upperBody.matrixWorld);
+    strapPts[4].set(0.02, 0.16, 0.22).applyMatrix4(upperBody.matrixWorld);
+    strapPts[5].copy(carbine.parts.rearSwivel).applyMatrix4(carbine.gunRoot.matrixWorld);
+  } else {
+    strapPts[0].copy(carbine.parts.frontSwivel).applyMatrix4(carbine.gunRoot.matrixWorld);
+    strapPts[1].set(-0.08, 0.59, 0.17).applyMatrix4(upperBody.matrixWorld);
+    strapPts[2].set(0.14, 0.54, 0.16).applyMatrix4(upperBody.matrixWorld);
+    strapPts[3].set(0.16, 0.30, 0.00).applyMatrix4(upperBody.matrixWorld);
+    strapPts[4].set(0.12, 0.09, -0.22).applyMatrix4(upperBody.matrixWorld);
+    strapPts[5].copy(carbine.parts.rearSwivel).applyMatrix4(carbine.gunRoot.matrixWorld);
+  }
+
+  const curve = new THREE.CatmullRomCurve3(strapPts);
+  const newGeo = createStrapRibbonGeo(curve.getPoints(16), 0.026);
+  wornStrapMesh.geometry.dispose();
+  wornStrapMesh.geometry = newGeo;
+}
+
+// Synthesized Web Audio
+let soundOn = true;
+let audioCtx = null;
+function getAudio() {
+  if (!soundOn) return null;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function playGunshot() {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime; const dur = 0.20;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(2200, now); f.frequency.exponentialRampToValueAtTime(260, now + dur);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.30, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  src.connect(f).connect(g).connect(ctx.destination); src.start(now);
+
+  const osc = ctx.createOscillator(); const og = ctx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(160, now); osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+  og.gain.setValueAtTime(0.26, now); og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  osc.connect(og).connect(ctx.destination); osc.start(now); osc.stop(now + 0.12);
+}
+function playMetalClick(freq = 740, vol = 0.10) {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator(); const g = ctx.createGain();
+  osc.type = 'square'; osc.frequency.setValueAtTime(freq, now); osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 0.045);
+  g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  osc.connect(g).connect(ctx.destination); osc.start(now); osc.stop(now + 0.05);
+}
+function playThrowWhoosh() {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime; const dur = 0.22;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / d.length) * Math.PI);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+  f.frequency.setValueAtTime(420, now); f.frequency.exponentialRampToValueAtTime(1100, now + dur); f.Q.value = 2.0;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.18, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  src.connect(f).connect(g).connect(ctx.destination); src.start(now);
+}
+function playMetalClatter() {
+  const ctx = getAudio(); if (!ctx) return;
+  const now = ctx.currentTime;
+  [1050, 780, 1340].forEach((freq, i) => {
+    const osc = ctx.createOscillator(); const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now + i * 0.045);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.6, now + i * 0.045 + 0.07);
+    g.gain.setValueAtTime(0.11 / (i + 1), now + i * 0.045);
+    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.08);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now + i * 0.045); osc.stop(now + i * 0.045 + 0.08);
+  });
+}
+
+// HUD bindings
+const magValEl = document.getElementById('mag-val');
+const spareValEl = document.getElementById('spare-val');
+const pipsEl = document.getElementById('pips');
+const reloadWrapEl = document.getElementById('reload-wrap');
+const reloadPhaseEl = document.getElementById('reload-phase');
+const reloadTimeEl = document.getElementById('reload-time');
+const reloadFillEl = document.getElementById('reload-fill');
+const btnRestock = document.getElementById('btn-restock');
+const toastEl = document.getElementById('toast');
+
+const btnFire = document.getElementById('btn-fire');
+const btnReload = document.getElementById('btn-reload');
+const btnModeGun = document.getElementById('btn-mode-gun');
+const btnModeAtk = document.getElementById('btn-mode-atk');
+const btnModeBack = document.getElementById('btn-mode-back');
+const btnSound = document.getElementById('btn-sound');
+
+const pipEls = [];
+for (let i = 0; i < CARBINE_CONFIG.MAX_MAG; i++) {
+  const p = document.createElement('div');
+  p.className = 'pip';
+  pipsEl.appendChild(p);
+  pipEls.push(p);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+function updateAmmoHUD(state) {
+  magValEl.textContent = state.mag;
+  spareValEl.textContent = state.spare;
+  for (let i = 0; i < state.maxMag; i++) pipEls[i].classList.toggle('empty', i >= state.mag);
+  btnRestock.classList.toggle('show', state.mag === 0 && state.spare === 0 && !state.reloading);
+}
+
+const camGoalPos = new THREE.Vector3();
+const camGoalTarget = new THREE.Vector3();
+let camLerping = false;
+controls.addEventListener('start', () => { camLerping = false; });
+
+function setMode(mode) {
+  currentMode = mode;
+  btnModeGun.classList.toggle('on', mode === 'gun');
+  btnModeAtk.classList.toggle('on', mode === 'attacking');
+  btnModeBack.classList.toggle('on', mode === 'back_right');
+
+  const isPerson = mode !== 'gun';
+  personGroup.visible = isPerson;
+  carbine.parts.hangingStrapGroup.visible = !isPerson;
+  wornStrapMesh.visible = isPerson;
+
+  if (mode === 'gun') {
+    carbine.root.position.set(0, 0.36, 0);
+    carbine.root.rotation.set(0, 0, 0);
+    camGoalTarget.set(0, 0.34, 0);
+    camGoalPos.set(0.18, 0.58, 1.52);
+  } else if (mode === 'attacking') {
+    carbine.root.position.set(0.32, 1.24, 0.06);
+    carbine.root.rotation.set(0, -0.08, 0.03);
+    camGoalTarget.set(0.35, 1.02, 0);
+    camGoalPos.set(1.85, 1.50, 2.55);
+  } else {
+    carbine.root.position.set(-0.20, 1.18, 0.03);
+    carbine.root.rotation.set(0, -Math.PI / 2, 0.72);
+    camGoalTarget.set(0, 1.04, 0);
+    camGoalPos.set(-1.75, 1.48, 1.55);
+  }
+  camLerping = true;
+}
+
+const animator = createCarbineAnimator(carbine, {
+  effectsParent: scene,
+  getThrowVy: () => (currentMode === 'gun' ? 5.4 : 4.6),
+  beforeFire: () => { if (currentMode === 'back_right') setMode('attacking'); },
+  beforeReload: () => { if (currentMode === 'back_right') setMode('attacking'); },
+  onEmptyFire: () => {
+    btnReload.classList.remove('pulse');
+    void btnReload.offsetWidth;
+    btnReload.classList.add('pulse');
+  },
+  onReloadStart: () => reloadWrapEl.classList.add('active'),
+  onReloadProgress: ({ progress, remaining, phase }) => {
+    reloadFillEl.style.width = `${(progress * 100).toFixed(1)}%`;
+    reloadTimeEl.textContent = `${remaining.toFixed(1)}s`;
+    reloadPhaseEl.textContent = phase;
+  },
+  onReloadComplete: () => reloadWrapEl.classList.remove('active'),
+  onHudUpdate: updateAmmoHUD,
+  onToast: showToast,
+  onSound: (type, ...args) => {
+    if (type === 'gunshot') playGunshot();
+    else if (type === 'click') playMetalClick(...args);
+    else if (type === 'throw') playThrowWhoosh();
+    else if (type === 'clatter') playMetalClatter();
+  }
+});
+
+updateAmmoHUD(animator.getState());
+
+btnFire.addEventListener('click', () => animator.fire());
+btnReload.addEventListener('click', () => animator.reload());
+btnModeGun.addEventListener('click', () => setMode('gun'));
+btnModeAtk.addEventListener('click', () => setMode('attacking'));
+btnModeBack.addEventListener('click', () => setMode('back_right'));
+btnRestock.addEventListener('click', () => animator.restock());
+btnSound.addEventListener('click', () => {
+  soundOn = !soundOn;
+  btnSound.textContent = soundOn ? 'Sound: On' : 'Sound: Off';
+  btnSound.classList.toggle('on', soundOn);
+  if (soundOn) playMetalClick(640, 0.08);
+});
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); animator.fire(); }
+  if (e.code === 'KeyR') animator.reload();
+});
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+carbine.root.position.set(0, 0.36, 0);
+controls.target.set(0, 0.34, 0);
+camera.position.set(0.18, 0.58, 1.52);
+controls.update();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  if (camLerping) {
+    const k = Math.min(1, dt * 6.0);
+    camera.position.lerp(camGoalPos, k);
+    controls.target.lerp(camGoalTarget, k);
+    if (camera.position.distanceTo(camGoalPos) < 0.01) camLerping = false;
+  }
+  controls.update();
+
+  const { recoilX, recoilPitch, rightHandBolt, leftHandReload } = animator.update(dt);
+
+  if (currentMode === 'attacking') {
+    upperBody.position.set(recoilX * 0.35, 0.86 + Math.sin(t * 2.2) * 0.006, 0);
+    upperBody.rotation.set(0, 0, recoilPitch * 0.35);
+    leftArm.rotation.set(-0.32, 0.12, 1.18 + leftHandReload * 0.38);
+    rightArm.rotation.set(0.30, -0.10, 0.92 + rightHandBolt * 0.28);
+    updateWornStrap();
+  } else if (currentMode === 'back_right') {
+    const breath = Math.sin(t * 2.0) * 0.008;
+    upperBody.position.set(0, 0.86 + breath, 0);
+    upperBody.rotation.set(0, 0, 0);
+    carbine.root.position.y = 1.18 + breath;
+    leftArm.rotation.set(0.06, 0, 0.05);
+    rightArm.rotation.set(-0.06, 0, 0.05);
+    updateWornStrap();
+  }
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

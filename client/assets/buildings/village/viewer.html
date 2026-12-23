@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Last Watch — Ruined Village (140m × 110m)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { overflow: hidden; background: #d69c5d; }
+    #bar {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      pointer-events: none; z-index: 10;
+    }
+    .pill {
+      pointer-events: auto;
+      background: rgba(20, 15, 13, 0.84); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 214, 145, 0.28); border-radius: 10px;
+      padding: 8px 12px; color: #f8ecd5; font-size: 12px;
+      display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+    }
+    button {
+      background: rgba(255, 230, 180, 0.12); border: 1px solid rgba(255, 214, 145, 0.28);
+      color: #fff2d6; border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    button:hover, button.active { background: #e88a45; color: #1b120c; border-color: #ffe2a8; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="bar">
+    <div class="pill"><strong>Ruined Village (140m × 110m)</strong> &bull; Drag: orbit &bull; Right-drag: pan &bull; Scroll: zoom</div>
+    <div class="pill" id="views">
+      <button class="active" data-v="hero">Hero Reference</button>
+      <button data-v="top">Top Layout</button>
+      <button data-v="plaza">Plaza &amp; Well</button>
+      <button data-v="store">General Store</button>
+      <button data-v="barn">Red Barn</button>
+      <button data-v="cottage">Cottage</button>
+      <button data-v="cutaway">Cutaway Interiors Sheet</button>
+    </div>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createRuinedVillage, createCutawayShowcase, getVillageRoadFactor } from './village.model.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xe6b984);
+    scene.fog = new THREE.FogExp2(0xe2ad74, 0.0018);
+
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.2, 700);
+    camera.position.set(-56, 54, 72);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 2, -4);
+
+    scene.add(new THREE.HemisphereLight(0xffe5bd, 0x4f3523, 1.05));
+    const sun = new THREE.DirectionalLight(0xffd28c, 2.35);
+    sun.position.set(-60, 82, 56);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -88;
+    sun.shadow.camera.right = 88;
+    sun.shadow.camera.top = 78;
+    sun.shadow.camera.bottom = -78;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const villageGroup = new THREE.Group();
+    const cutawayGroup = new THREE.Group();
+    cutawayGroup.visible = false;
+    scene.add(villageGroup, cutawayGroup);
+
+    // High-res organic multi-branching village dirt roads & olive grass ground
+    const groundCanvas = document.createElement('canvas');
+    groundCanvas.width = 768;
+    groundCanvas.height = 600;
+    const ctx = groundCanvas.getContext('2d');
+    const img = ctx.createImageData(768, 600);
+    const hash = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); };
+
+    for (let py = 0; py < 600; py++) {
+      const lz = (py / 600 - 0.5) * 116;
+      for (let px = 0; px < 768; px++) {
+        const lx = (px / 768 - 0.5) * 148;
+        const rf = getVillageRoadFactor(lx, lz);
+        const n = hash(Math.floor(px * 0.5), Math.floor(py * 0.5));
+        const g = Math.sin(lx * 0.09) * Math.cos(lz * 0.11) * 0.5 + 0.5;
+        let R = 122 + g * 24 + (n - 0.5) * 18;
+        let G = 122 + g * 18 + (n - 0.5) * 14;
+        let B = 78 + g * 10 + (n - 0.5) * 10;
+        const dirtR = 178 + (n - 0.5) * 18;
+        const dirtG = 144 + (n - 0.5) * 14;
+        const dirtB = 100 + (n - 0.5) * 12;
+        R += (dirtR - R) * rf.factor;
+        G += (dirtG - G) * rf.factor;
+        B += (dirtB - B) * rf.factor;
+        if (rf.factor > 0.7 && rf.rut < 0.48) { R -= 16; G -= 14; B -= 10; }
+        const o = (py * 768 + px) * 4;
+        img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    const gTex = new THREE.CanvasTexture(groundCanvas);
+    gTex.colorSpace = THREE.SRGBColorSpace;
+    const villageGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(148, 116),
+      new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.96 })
+    );
+    villageGround.rotation.x = -Math.PI / 2;
+    villageGround.receiveShadow = true;
+    villageGroup.add(villageGround);
+    villageGroup.add(createRuinedVillage().root);
+
+    const studioFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(90, 75),
+      new THREE.MeshStandardMaterial({ color: 0xccb898, roughness: 0.95 })
+    );
+    studioFloor.rotation.x = -Math.PI / 2;
+    studioFloor.receiveShadow = true;
+    cutawayGroup.add(studioFloor);
+    cutawayGroup.add(createCutawayShowcase().root);
+
+    const PRESETS = {
+      hero:    { mode: 'village', pos: [-56, 54, 72], target: [0, 2, -4] },
+      top:     { mode: 'village', pos: [0, 126, 2], target: [0, 0, 0] },
+      plaza:   { mode: 'village', pos: [-11, 6.5, 14], target: [0, 1.5, 0] },
+      store:   { mode: 'village', pos: [-3, 5.2, -18], target: [2, 2.5, -34] },
+      barn:    { mode: 'village', pos: [16, 4.8, 6], target: [32, 2.0, -8] },
+      cottage: { mode: 'village', pos: [-29, 3.8, 22], target: [-36, 1.6, 12] },
+      cutaway: { mode: 'cutaway', pos: [-4, 42, 46], target: [-4, 1, 6] }
+    };
+
+    document.querySelectorAll('#views button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#views button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = PRESETS[btn.dataset.v];
+        if (!p) return;
+        villageGroup.visible = p.mode === 'village';
+        cutawayGroup.visible = p.mode === 'cutaway';
+        camera.position.set(...p.pos);
+        controls.target.set(...p.target);
+        controls.update();
+      });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

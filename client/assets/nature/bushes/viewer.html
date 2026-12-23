@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nature: Bushes &amp; Grass</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;background:#eef2ec;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none;background:rgba(255,255,255,.88);padding:10px 14px;border-radius:8px}
+  h1{margin:0;font-size:24px;border-bottom:3px solid #4e6b31}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header><h1>Valley Shrubs &amp; Meadow Grass Tufts</h1></header>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createBushShowcase } from './bushes.model.js';
+import { createBushAnimator } from './bushes.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#eae8df');
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 80);
+camera.position.set(0, 4, 11);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.8, 0.5);
+
+scene.add(new THREE.HemisphereLight('#fff7df', '#4d4632', 1.5));
+const sun = new THREE.DirectionalLight('#fff2d2', 1.8);
+sun.position.set(5, 10, 6);
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshStandardMaterial({ color: 0x6b5638, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const bushes = createBushShowcase();
+scene.add(bushes.root);
+const animator = createBushAnimator(bushes);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  animator.update(Math.min(clock.getDelta(), 0.05));
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

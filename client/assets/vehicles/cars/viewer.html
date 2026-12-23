@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vehicles: Wrecked Car</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;background:#f3f1ed}canvas{display:block;touch-action:none}header{position:fixed;left:16px;top:12px;pointer-events:none;background:rgba(255,255,255,.88);padding:8px 12px;border-radius:8px}h1{margin:0;font-size:22px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body><header><h1>Wrecked Car</h1></header>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createWreckedCar } from './cars.model.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#eae6df');
+const camera = new THREE.PerspectiveCamera(40, 1, 0.2, 60); camera.position.set(5, 3, 7);
+const controls = new OrbitControls(camera, renderer.domElement);
+scene.add(new THREE.HemisphereLight('#fff5e0', '#4d4438', 1.5));
+const sun = new THREE.DirectionalLight('#fff2d0', 2.0); sun.position.set(6, 10, 6); sun.castShadow = true;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: 0.2 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(sun, ground, createWreckedCar().root);
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script></body></html>

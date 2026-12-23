@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Last Watch — Valley of the Forgotten</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #140f12;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f6efe6;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #intro-overlay {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      padding-bottom: 54px;
+      background: linear-gradient(to top, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.15) 38%, transparent 70%);
+      pointer-events: auto;
+      transition: opacity 0.45s ease;
+    }
+    #intro-overlay.hidden { opacity: 0; pointer-events: none; }
+    .intro-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase;
+      color: #FFD27A; text-shadow: 0 2px 10px rgba(0,0,0,0.75);
+    }
+    .intro-title {
+      font-size: clamp(32px, 5vw, 56px); font-weight: 800; letter-spacing: -0.02em;
+      color: #FFF5DC; margin-top: 4px; text-shadow: 0 6px 28px rgba(0,0,0,0.65);
+    }
+    .intro-sub {
+      font-size: 14px; color: rgba(255, 244, 224, 0.85); margin-top: 6px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.75);
+    }
+    .enter-btn {
+      margin-top: 20px; padding: 13px 34px; border: 1px solid rgba(255, 214, 130, 0.55);
+      border-radius: 999px; background: rgba(24, 16, 14, 0.72);
+      backdrop-filter: blur(10px); color: #FFF4DA; font-size: 13px; font-weight: 700;
+      letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45); transition: all 0.2s ease;
+    }
+    .enter-btn:hover { background: rgba(232, 128, 58, 0.9); color: #160e0a; border-color: #FFE3A3; transform: translateY(-2px); }
+
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; opacity: 0; transition: opacity 0.35s ease; }
+    #hud.visible { opacity: 1; }
+
+    .top-bar {
+      position: absolute; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+    }
+    .location-pill {
+      background: rgba(18, 14, 14, 0.58); border: 1px solid rgba(255, 240, 210, 0.16);
+      backdrop-filter: blur(8px); border-radius: 12px; padding: 8px 14px;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .loc-name { font-size: 13px; font-weight: 700; color: #FFF2D2; letter-spacing: 0.02em; }
+    .loc-meta { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: rgba(240, 226, 204, 0.78); }
+
+    .mood-bar {
+      pointer-events: auto; display: flex; gap: 4px; flex-wrap: wrap;
+      background: rgba(18, 14, 14, 0.58); border: 1px solid rgba(255, 240, 210, 0.16);
+      backdrop-filter: blur(8px); border-radius: 12px; padding: 4px;
+    }
+    .pill-btn {
+      background: transparent; border: 1px solid transparent; color: rgba(248, 238, 222, 0.85);
+      border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: all 0.16s ease; font-family: 'Inter', sans-serif;
+    }
+    .pill-btn:hover { background: rgba(255, 220, 160, 0.14); color: #FFF5DC; }
+    .pill-btn.active { background: rgba(242, 148, 76, 0.9); color: #1a110d; border-color: rgba(255, 228, 165, 0.6); font-weight: 700; }
+
+    .scenic-bar {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      pointer-events: auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;
+      max-width: 94vw; background: rgba(18, 14, 14, 0.58); border: 1px solid rgba(255, 240, 210, 0.16);
+      backdrop-filter: blur(8px); border-radius: 12px; padding: 5px 6px;
+    }
+    .scenic-divider { width: 1px; height: 18px; background: rgba(255,255,255,0.16); margin: 0 3px; }
+
+    .hint-box {
+      position: absolute; bottom: 16px; left: 16px;
+      background: rgba(18, 14, 14, 0.54); border: 1px solid rgba(255, 240, 210, 0.12);
+      backdrop-filter: blur(6px); border-radius: 10px; padding: 7px 11px;
+      font-size: 11px; color: rgba(240, 228, 210, 0.8); line-height: 1.5;
+    }
+    .hint-box kbd {
+      background: rgba(255,255,255,0.14); border-radius: 4px; padding: 1px 5px;
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #FFD27A;
+    }
+    @media (max-width: 960px) { .hint-box { display: none; } }
+
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 245, 220, 0.72);
+      box-shadow: 0 0 6px rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.2s;
+    }
+    #crosshair.active { opacity: 1; }
+
+    #map-modal {
+      position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center;
+      background: rgba(10, 8, 10, 0.74); backdrop-filter: blur(8px); padding: 18px;
+    }
+    .map-card {
+      width: min(940px, 95vw); background: rgba(22, 18, 18, 0.95);
+      border: 1px solid rgba(255, 210, 130, 0.28); border-radius: 14px; padding: 16px;
+      box-shadow: 0 24px 70px rgba(0,0,0,0.75); display: flex; flex-direction: column; gap: 10px;
+    }
+    .map-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .map-head h2 { font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #FFF1CC; }
+    .map-wrap { width: 100%; aspect-ratio: 5 / 4; max-height: 75vh; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); }
+    #valley-map-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .map-foot {
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; color: rgba(240, 226, 204, 0.78);
+    }
+
+    #toast {
+      position: fixed; top: 72px; left: 50%; transform: translateX(-50%) translateY(-8px);
+      z-index: 35; pointer-events: none; background: rgba(20, 15, 14, 0.84);
+      border: 1px solid rgba(255, 206, 120, 0.4); border-radius: 999px; padding: 7px 18px;
+      font-size: 12px; font-weight: 600; color: #FFF2D0; opacity: 0; transition: all 0.25s ease;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    #interact-pill {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      z-index: 25; pointer-events: none;
+      background: rgba(22, 16, 14, 0.84); border: 1.5px solid #F2B632;
+      border-radius: 999px; padding: 6px 15px; font-size: 12px; font-weight: 600; color: #FFF2D2;
+      display: none; align-items: center; gap: 7px; backdrop-filter: blur(8px);
+    }
+    #interact-pill.show { display: flex; }
+    #interact-pill span.k { background: #F2B632; color: #241712; padding: 1px 6px; border-radius: 4px; font-weight: 800; font-size: 11px; }
+
+    #journal-modal {
+      position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center;
+      background: rgba(12, 9, 8, 0.72); backdrop-filter: blur(6px); padding: 16px;
+    }
+    #journal-modal.open { display: flex; }
+    .journal-card {
+      background: #f4ebd8; color: #2a1e16; max-width: 480px; width: 100%;
+      border-radius: 14px; border: 3px solid #4e3322; padding: 20px 24px 18px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .journal-tabs { display: flex; gap: 6px; margin: 10px 0 12px; }
+    .jtab {
+      font: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 11px;
+      border-radius: 999px; border: 1.5px solid #bfa988; background: #eae0cc; color: #4a3424; cursor: pointer;
+    }
+    .jtab.active { background: #4e3322; border-color: #4e3322; color: #f4ebd8; }
+    .journal-body { font-size: 13.5px; line-height: 1.6; min-height: 105px; }
+    .journal-body p { margin-bottom: 10px; }
+    .journal-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(78,51,34,0.2); }
+    .journal-close { font: inherit; font-size: 12px; font-weight: 700; padding: 6px 15px; border-radius: 8px; border: none; background: #4e3322; color: #f4ebd8; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="intro-overlay">
+    <div class="intro-kicker">Last Watch Wilderness</div>
+    <h1 class="intro-title">Valley of the Forgotten</h1>
+    <p class="intro-sub">10 Watchposts &bull; 22 Valley Landmarks &bull; 35,200 Chunked Regional Trees &bull; Adaptive GPU/RAM Rendering</p>
+    <button id="enter-btn" class="enter-btn">Enter the Valley</button>
+  </div>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="location-pill">
+        <div id="loc-name" class="loc-name">Pine Overlook Trail</div>
+        <div id="loc-meta" class="loc-meta">X: 642m Y: 405m &bull; Alt: 28m &bull; 60 FPS</div>
+      </div>
+
+      <div id="mood-bar" class="mood-bar">
+        <button class="pill-btn active" data-mood="0">1 Sunset</button>
+        <button class="pill-btn" data-mood="1">2 Alpine Day</button>
+        <button class="pill-btn" data-mood="2">3 Fiery Dusk</button>
+        <button class="pill-btn" data-mood="3">4 Morning</button>
+        <button class="pill-btn" data-mood="4">5 Twilight</button>
+        <button class="pill-btn" data-mood="5">6 Crimson</button>
+      </div>
+    </div>
+
+    <div class="hint-box">
+      <kbd>WASD</kbd> Move &bull; <kbd>Shift</kbd> Sprint &bull; <kbd>Space</kbd> Jump &bull; <kbd>E</kbd> Climb &bull; <kbd>C</kbd> Sit<br>
+      <kbd>Drag / Click</kbd> Look &bull; <kbd>F</kbd> Fly &bull; <kbd>M</kbd> Map &bull; <kbd>1-6</kbd> Mood &bull; <kbd>H</kbd> Hide UI
+    </div>
+
+    <div class="scenic-bar">
+      <button class="pill-btn" data-spot="overlook">Pine Overlook</button>
+      <button class="pill-btn" data-spot="waterfall">Waterfall</button>
+      <button class="pill-btn" data-spot="darkforest">Dark Forest</button>
+      <button class="pill-btn" data-spot="lake">Silent Lake</button>
+      <button class="pill-btn" data-spot="aspen">Aspen Grove</button>
+      <button class="pill-btn" data-spot="burned">Burned Snags</button>
+      <button class="pill-btn" data-spot="tower1">Post 1 Tower</button>
+      <button class="pill-btn" data-spot="bridge">Central Bridge</button>
+      <button class="pill-btn" data-spot="wardencabin">Warden Cabin</button>
+      <button class="pill-btn" data-spot="hospital">Hospital</button>
+      <div class="scenic-divider"></div>
+      <button id="btn-fly" class="pill-btn">Fly (F)</button>
+      <button id="btn-map" class="pill-btn">Map (M)</button>
+    </div>
+
+    <div id="crosshair"></div>
+  </div>
+
+  <div id="map-modal">
+    <div class="map-card">
+      <div class="map-head">
+        <h2>Valley of the Forgotten — Click Anywhere to Teleport</h2>
+        <button id="close-map-btn" class="pill-btn active">Close (Esc)</button>
+      </div>
+      <div class="map-wrap">
+        <canvas id="valley-map-canvas" width="1000" height="800"></canvas>
+      </div>
+      <div class="map-foot">
+        <span>2,500m &times; 2,000m &bull; Red Pins = 10 Watchposts &bull; Gold Dots = 22 POIs</span>
+        <span id="map-status">Mode: Ground Walk</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="interact-pill"><span class="k">E / Click</span><span id="interact-label">Interact</span></div>
+
+  <div id="journal-modal">
+    <div class="journal-card">
+      <div id="journal-date" style="font-size:11px;font-weight:700;color:#9c3f28;text-transform:uppercase;letter-spacing:0.06em;">Day 14 &middot; North Ridge</div>
+      <h2 style="font-size:19px;margin-top:2px;color:#362216;">Warden's Journal</h2>
+      <div class="journal-tabs">
+        <button class="jtab active" data-entry="0">Day 14</button>
+        <button class="jtab" data-entry="1">Day 29</button>
+        <button class="jtab" data-entry="2">Day 41</button>
+      </div>
+      <div class="journal-body" id="journal-body"></div>
+      <div class="journal-foot">
+        <span style="font-style:italic;font-size:12px;color:#6e4e37;">&mdash; Two Forks Sector, Cabin 01</span>
+        <button class="journal-close" id="journal-close">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { createAdaptiveRenderer, createAdaptivePixelController, createViewCuller } from '../../src/systems/camera.js';
+    import { createValleyWorld } from './map.model.js';
+    import { createValleyController } from './map.anim.js';
+
+    const container = document.getElementById('canvas-container');
+    const { renderer, profile } = createAdaptiveRenderer({
+      width: innerWidth,
+      height: innerHeight,
+      antialias: true,
+      shadows: true
+    });
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.25, 3600);
+    const culler = createViewCuller(1);
+    const pixelController = createAdaptivePixelController(renderer, profile);
+
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+    }
+
+    const journalModal = document.getElementById('journal-modal');
+    const jBody = document.getElementById('journal-body');
+    const jDate = document.getElementById('journal-date');
+    const JOURNAL_ENTRIES = [
+      { date: 'Day 14 · North Ridge', body: '<p>The cabin smells of dry cedar and woodsmoke. I tightened the storm hinges on the front door and pinned the new topographic route to Two Forks.</p><p>Keep the porch lantern lit after dusk so anyone crossing the clearing spots the steps cleanly.</p>' },
+      { date: 'Day 29 · Smoke Line', body: '<p>Thin haze drifted past the back window around 16:00. Typewriter dispatch sent—radio check confirmed clear visibility from the west lookout.</p><p>Stowed spare flares, rope, and oil inside the iron-bound crate next to the desk.</p>' },
+      { date: 'Day 41 · Radio Check', body: '<p>Stove draws beautifully once the flue warms up. Red kettle whistles loud enough to hear from the bottom of the porch stairs.</p><p>Golden hour through the study window makes this whole ridge feel ten miles from anywhere.</p>' }
+    ];
+    function showJournalEntry(idx) {
+      jDate.textContent = JOURNAL_ENTRIES[idx].date;
+      jBody.innerHTML = JOURNAL_ENTRIES[idx].body;
+      document.querySelectorAll('.jtab').forEach((b, i) => b.classList.toggle('active', i === idx));
+    }
+    showJournalEntry(0);
+    document.querySelectorAll('.jtab').forEach(b => b.addEventListener('click', () => showJournalEntry(Number(b.dataset.entry))));
+    document.getElementById('journal-close').addEventListener('click', () => journalModal.classList.remove('open'));
+
+    const world = await createValleyWorld(scene, { graphicsProfile: profile });
+    const controller = createValleyController(world, camera, {
+      culler,
+      pixelController,
+      maxRenderDist: profile.maxRenderDist,
+      onToast: showToast,
+      onOpenJournal: () => {
+        if (document.pointerLockElement) document.exitPointerLock();
+        journalModal.classList.add('open');
+      },
+      onCycleTime: () => setMood(world.skySystem.getCurrentMood() + 1)
+    });
+
+    function setMood(idx) {
+      const m = world.skySystem.applyMood(idx, {
+        grassUniforms: world.grass.grassUniforms,
+        waterUniforms: world.river.waterUniforms,
+        renderer
+      });
+      document.querySelectorAll('#mood-bar .pill-btn').forEach((b, i) => {
+        b.classList.toggle('active', i === m);
+      });
+    }
+    setMood(0);
+
+    // 2D Topographic Valley Map
+    const mapModal = document.getElementById('map-modal');
+    const mapCanvas = document.getElementById('valley-map-canvas');
+    const baseMap = document.createElement('canvas');
+    baseMap.width = world.terrain.GRID_COLS;
+    baseMap.height = world.terrain.GRID_ROWS;
+
+    (function buildBaseMap() {
+      const { GRID_COLS, GRID_ROWS, WATER_LEVEL, CELL_SIZE, LAKE, LAKE_PLATEAU, getTerrainHeightMap, getBiomeWeights, smoothstep } = { ...world.terrain, smoothstep: (a,b,x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); } };
+      const ctx = baseMap.getContext('2d');
+      const img = ctx.createImageData(GRID_COLS, GRID_ROWS);
+      for (let r = 0; r < GRID_ROWS; r++) {
+        const Y = world.terrain.MAP_H - r * CELL_SIZE;
+        for (let c = 0; c < GRID_COLS; c++) {
+          const X = c * CELL_SIZE;
+          const h = getTerrainHeightMap(X, Y);
+          let R, G, B;
+          if (h < WATER_LEVEL - 0.1) { R = 48; G = 104; B = 132; }
+          else if (h > 62) { R = 148; G = 108; B = 84; }
+          else if (h > 36) { R = 152; G = 112; B = 64; }
+          else {
+            const bio = getBiomeWeights(X, Y);
+            R = 84 + Math.round(h * 0.9);
+            G = 98 + Math.round(h * 0.7);
+            B = 56 + Math.round(h * 0.35);
+            const aM = smoothstep(0.08, 0.92, bio.aspen) * 0.6;
+            const bM = smoothstep(0.08, 0.92, bio.burned) * 0.75;
+            const cM = smoothstep(0.05, 0.92, bio.copper) * 0.72;
+            const dM = smoothstep(0.04, 0.9, bio.darkForest) * 0.88;
+            R += (214 - R) * aM + (81 - R) * bM + (165 - R) * cM + (40 - R) * dM;
+            G += (148 - G) * aM + (64 - G) * bM + (102 - G) * cM + (54 - G) * dM;
+            B += (58 - B) * aM + (47 - B) * bM + (68 - B) * cM + (56 - B) * dM;
+            if (Math.abs(X - LAKE_PLATEAU.X) < LAKE_PLATEAU.halfX && Math.abs(Y - LAKE_PLATEAU.Y) < LAKE_PLATEAU.halfY) {
+              R = 154; G = 146; B = 122;
+            }
+          }
+          const o = (r * GRID_COLS + c) * 4;
+          img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    })();
+
+    function renderMap() {
+      const ctx = mapCanvas.getContext('2d');
+      const W = mapCanvas.width, H = mapCanvas.height;
+      const { MAP_W, MAP_H, RIVER_PTS, LAKE, LAKE_PLATEAU, WATERFALL } = world.terrain;
+      const { watchposts, pois, roads, bridges } = world.mapData;
+      ctx.drawImage(baseMap, 0, 0, W, H);
+      const sx = X => (X / MAP_W) * W;
+      const sy = Y => ((MAP_H - Y) / MAP_H) * H;
+      const drawPath = (pts, col, lw, dash = []) => {
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
+        ctx.beginPath();
+        pts.forEach(([X, Y], i) => i === 0 ? ctx.moveTo(sx(X), sy(Y)) : ctx.lineTo(sx(X), sy(Y)));
+        ctx.stroke(); ctx.restore();
+      };
+      drawPath(roads.main, '#e6cfa3', 2.4);
+      roads.secondary.forEach(r => drawPath(r, '#cbb38a', 1.5));
+      roads.trails.forEach(t => drawPath(t, 'rgba(255,244,214,0.48)', 1.2, [4, 4]));
+      drawPath(RIVER_PTS, 'rgba(121,205,224,0.78)', 2.2);
+
+      ctx.font = '700 11px JetBrains Mono, monospace';
+      ctx.fillStyle = 'rgba(255, 245, 210, 0.78)';
+      ctx.fillText('SILENT LAKE', sx(LAKE.X - 65), sy(LAKE.Y + 7));
+      ctx.fillText('LAKE BACKPLATEAU', sx(LAKE_PLATEAU.X - 78), sy(LAKE_PLATEAU.Y + 4));
+      ctx.fillText('BURNED SNAGS', sx(305), sy(725));
+      ctx.fillText('DARK FOREST', sx(1845), sy(1510));
+      for (const b of [{ ...bridges.central, label: 'CENTRAL BRIDGE' }, ...bridges.crossings]) {
+        ctx.fillStyle = '#d7e8e5'; ctx.fillRect(sx(b.X) - 5, sy(b.Y) - 1.5, 10, 3);
+        ctx.fillStyle = '#fff5dc'; ctx.fillText(b.label, sx(b.X) + 7, sy(b.Y) - 5);
+      }
+
+      ctx.font = '600 10px Inter, sans-serif';
+      pois.forEach(p => {
+        const px = sx(p.X), py = sy(p.Y);
+        ctx.fillStyle = '#FFD27A'; ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff5dc';
+        const left = px + 6 + ctx.measureText(p.name).width > W - 8;
+        ctx.textAlign = left ? 'right' : 'left';
+        ctx.fillText(p.name, left ? px - 6 : px + 6, py + 3);
+        ctx.textAlign = 'left';
+      });
+
+      watchposts.forEach(p => {
+        const px = sx(p.X), py = sy(p.Y);
+        ctx.fillStyle = '#9E3D32'; ctx.strokeStyle = '#FFF2D2'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(px, py, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#FFF2D2'; ctx.font = '800 10px JetBrains Mono, monospace';
+        ctx.textAlign = 'center'; ctx.fillText(String(p.id), px, py + 3.5); ctx.textAlign = 'left';
+      });
+
+      const { X, Y } = world.worldToMap(controller.player.pos.x, controller.player.pos.z);
+      ctx.save(); ctx.translate(sx(X), sy(Y)); ctx.rotate(-controller.player.yaw);
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#181210'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6);
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+
+    function toggleMap() {
+      const open = mapModal.style.display === 'flex';
+      mapModal.style.display = open ? 'none' : 'flex';
+      if (!open) {
+        if (document.pointerLockElement) document.exitPointerLock();
+        renderMap();
+      }
+    }
+
+    // UI Events
+    document.getElementById('enter-btn').addEventListener('click', () => {
+      controller.entered = true;
+      document.getElementById('intro-overlay').classList.add('hidden');
+      document.getElementById('hud').classList.add('visible');
+      renderer.domElement.requestPointerLock?.();
+      showToast(`${profile.mode.toUpperCase()} mode (${profile.rendererName}) • ${world.forest.totalTrees.toLocaleString()} trees chunked`);
+    });
+
+    document.querySelectorAll('#mood-bar .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => setMood(Number(btn.dataset.mood)));
+    });
+    document.querySelectorAll('.scenic-bar [data-spot]').forEach(btn => {
+      btn.addEventListener('click', () => controller.teleportScenic(btn.dataset.spot));
+    });
+    document.getElementById('btn-fly').addEventListener('click', () => {
+      controller.toggleFly();
+      document.getElementById('btn-fly').classList.toggle('active', controller.flyMode);
+    });
+    document.getElementById('btn-map').addEventListener('click', toggleMap);
+    document.getElementById('close-map-btn').addEventListener('click', toggleMap);
+
+    mapCanvas.addEventListener('click', (e) => {
+      const rect = mapCanvas.getBoundingClientRect();
+      const X = Math.max(30, Math.min(world.terrain.MAP_W - 30, ((e.clientX - rect.left) / rect.width) * world.terrain.MAP_W));
+      const Y = Math.max(30, Math.min(world.terrain.MAP_H - 30, world.terrain.MAP_H - ((e.clientY - rect.top) / rect.height) * world.terrain.MAP_H));
+      for (const p of world.mapData.watchposts) {
+        if (Math.hypot(X - p.X, Y - p.Y) < 28) {
+          controller.jumpToMapCoords(p.X, p.Y, 0, -0.06, true, p.name);
+          toggleMap();
+          return;
+        }
+      }
+      controller.jumpToMapCoords(X, Y, controller.player.yaw, 0, false, `Teleported (${Math.round(X)}m, ${Math.round(Y)}m)`);
+      toggleMap();
+    });
+
+    let dragging = false;
+    let downX = 0, downY = 0;
+    renderer.domElement.addEventListener('mousedown', (e) => {
+      downX = e.clientX; downY = e.clientY;
+      if (controller.entered && mapModal.style.display !== 'flex' && !journalModal.classList.contains('open')) {
+        dragging = true;
+      }
+    });
+    addEventListener('mouseup', (e) => {
+      dragging = false;
+      if (!controller.entered || mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+        if (document.pointerLockElement === renderer.domElement) {
+          controller.interactAtCrosshair(0, 0);
+        } else if (e.target === renderer.domElement) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          controller.interactAtCrosshair(ndcX, ndcY);
+        }
+      }
+    });
+    addEventListener('mousemove', (e) => {
+      if (!controller.entered || mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
+      if (document.pointerLockElement === renderer.domElement || dragging) {
+        controller.player.yaw -= e.movementX * 0.0022;
+        controller.player.pitch = Math.max(-1.45, Math.min(1.45, controller.player.pitch - e.movementY * 0.0022));
+      }
+    });
+    document.addEventListener('pointerlockchange', () => {
+      document.getElementById('crosshair').classList.toggle('active', document.pointerLockElement === renderer.domElement);
+    });
+
+    let uiHidden = false;
+    addEventListener('keydown', (e) => {
+      controller.keys[e.code] = true;
+      if (!controller.entered) return;
+      if (e.code === 'Escape' && journalModal.classList.contains('open')) { journalModal.classList.remove('open'); return; }
+      if (e.code === 'Escape' && mapModal.style.display === 'flex') { toggleMap(); return; }
+      if (e.code === 'KeyM') { toggleMap(); return; }
+      if (mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
+      if (e.code >= 'Digit1' && e.code <= 'Digit6') setMood(Number(e.code.slice(5)) - 1);
+      if (e.code === 'KeyE' && !controller.flyMode) controller.interactOrClimb();
+      if (e.code === 'KeyC' && !controller.flyMode) controller.toggleRockSit();
+      if (e.code === 'KeyF') {
+        controller.toggleFly();
+        document.getElementById('btn-fly').classList.toggle('active', controller.flyMode);
+      }
+      if (e.code === 'KeyH') {
+        uiHidden = !uiHidden;
+        document.getElementById('hud').style.opacity = uiHidden ? '0' : '1';
+      }
+    });
+    addEventListener('keyup', (e) => { controller.keys[e.code] = false; });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    const locNameEl = document.getElementById('loc-name');
+    const locMetaEl = document.getElementById('loc-meta');
+    let frames = 0;
+    let fpsAcc = 0;
+    let currentFps = 60;
+    let lastHudUpdate = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+      frames++;
+      fpsAcc += dt;
+      if (fpsAcc >= 0.5) {
+        currentFps = Math.round(frames / fpsAcc);
+        frames = 0;
+        fpsAcc = 0;
+      }
+
+      const modalOpen = mapModal.style.display === 'flex' || journalModal.classList.contains('open');
+      const stats = controller.update(dt, elapsed, modalOpen, currentFps);
+      renderer.render(scene, camera);
+
+      const pill = document.getElementById('interact-pill');
+      if (stats.interactLabel && !modalOpen && controller.entered) {
+        document.getElementById('interact-label').textContent = stats.interactLabel;
+        pill.classList.add('show');
+      } else {
+        pill.classList.remove('show');
+      }
+
+      if (elapsed - lastHudUpdate > 0.22) {
+        lastHudUpdate = elapsed;
+        const { X, Y } = world.worldToMap(controller.player.pos.x, controller.player.pos.z);
+        locNameEl.textContent = world.getZoneName(X, Y);
+        locMetaEl.textContent = `X: ${Math.round(X)}m Y: ${Math.round(Y)}m • Alt: ${Math.round(camera.position.y)}m • ${currentFps} FPS • DPR ${stats.pixelRatio.toFixed(2)} • ${profile.mode.toUpperCase()}`;
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>

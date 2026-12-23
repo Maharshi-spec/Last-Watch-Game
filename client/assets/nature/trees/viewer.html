@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nature: Trees</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;background:#eef2f3;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none;background:rgba(255,255,255,.88);padding:10px 14px;border-radius:8px}
+  h1{margin:0;font-size:24px;border-bottom:3px solid #4a6b3e}
+  header p{margin:4px 0 0;font-size:12.5px}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header>
+  <h1>Valley Trees &amp; 300 m LODs</h1>
+  <p>Pine (8–14 m) · Broadleaf/Aspen (6–9 m) · Dark Pine (12–18 m) · Dead Snag · Distant LODs</p>
+</header>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createTreeShowcase } from './trees.model.js';
+import { createTreeAnimator } from './trees.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#dfece8');
+const camera = new THREE.PerspectiveCamera(40, 1, 0.2, 200);
+camera.position.set(4, 14, 42);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(4, 5, 0);
+
+const hemi = new THREE.HemisphereLight('#fff4d8', '#3c4a34', 1.4);
+const sun = new THREE.DirectionalLight('#fff0cc', 2.0);
+sun.position.set(15, 28, 20);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 20, bottom: -20 });
+sun.shadow.mapSize.set(2048, 2048);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 40), new THREE.MeshStandardMaterial({ color: 0x7e6d47, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(hemi, sun, ground);
+
+const trees = createTreeShowcase();
+scene.add(trees.root);
+const animator = createTreeAnimator(trees);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  animator.update(Math.min(clock.getDelta(), 0.05));
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

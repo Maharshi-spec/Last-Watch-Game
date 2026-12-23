@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skitter test viewer</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#222}
+  canvas{display:block;touch-action:none}
+  header{position:fixed;left:16px;top:12px;pointer-events:none}
+  h1{margin:0;font-size:32px;border-bottom:3px solid #ff6a2b}
+  header p{margin:4px 0;font-size:13px;line-height:1.5}
+  nav{position:fixed;left:0;right:0;bottom:0;padding:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  button{font:inherit;font-size:14px;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#222;cursor:pointer}
+  button.on{background:#ff6a2b;border-color:#ff6a2b;color:#fff}
+  .view{background:#ece9e6}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header>
+  <h1>Skitter</h1>
+  <p>Pack hunter<br>0.9 m tall, 1.55 m long<br>Health 40, speed 6 m/s, damage 8<br><span id="tris"></span></p>
+</header>
+<nav id="nav"></nav>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createSkitter } from './skitter.model.js';
+import { createSkitterAnimator, SKITTER_MODES } from './skitter.anim.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#fbfaf9');
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#6b6260', 2.3);
+const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+sun.position.set(2, 4, 3);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(hemi, sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.18 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+let sound = false;
+let audio = null;
+
+function clickSound() {
+  if (!sound || !audio) return;
+  const n = Math.floor(audio.sampleRate * 0.018);
+  const buf = audio.createBuffer(1, n, audio.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+  const src = audio.createBufferSource();
+  const f = audio.createBiquadFilter();
+  src.buffer = buf;
+  src.playbackRate.value = 0.7 + Math.random();
+  f.type = 'highpass';
+  f.frequency.value = 1200;
+  src.connect(f).connect(audio.destination);
+  src.start();
+}
+
+const skitter = createSkitter();
+scene.add(skitter.root);
+
+const nav = document.getElementById('nav');
+const animButtons = {};
+
+const animator = createSkitterAnimator(skitter, {
+  demoMotion: true,
+  onClick: clickSound,
+  onModeChange: m => {
+    for (const k in animButtons) animButtons[k].classList.toggle('on', k === m);
+  }
+});
+
+function button(label, fn, cls = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.className = cls;
+  b.onclick = () => fn(b);
+  nav.appendChild(b);
+  return b;
+}
+
+for (const m of SKITTER_MODES) {
+  animButtons[m] = button(m, () => animator.setMode(m));
+}
+
+function view(x, y, z) {
+  controls.target.set(0, 0.42, 0);
+  const far = Math.max(1, 1.2 / camera.aspect);
+  camera.position.set(x * far, 0.42 + (y - 0.42) * far, z * far);
+  controls.update();
+}
+
+button('Hero view', () => view(2, 1, 2), 'view');
+button('Side view', () => view(0, 0.42, 3), 'view');
+button('Front view', () => view(3, 0.5, 0), 'view');
+button('Top view', () => view(0, 3.6, 0.01), 'view');
+
+let night = false;
+button('Night fog', b => {
+  night = !night;
+  b.classList.toggle('on', night);
+  scene.background.set(night ? '#2a3a55' : '#fbfaf9');
+  scene.fog = night ? new THREE.Fog('#2a3a55', 2, 9) : null;
+  hemi.intensity = night ? 0.7 : 2.3;
+  sun.intensity = night ? 0.6 : 2.2;
+}, 'view');
+
+button('Sound', b => {
+  audio = audio || new AudioContext();
+  audio.resume();
+  sound = !sound;
+  b.classList.toggle('on', sound);
+}, 'view');
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+view(2, 1, 2);
+animator.setMode('Idle');
+document.getElementById('tris').textContent = `${skitter.triangleCount} triangles`;
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  animator.update(Math.min(clock.getDelta(), 0.05));
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
