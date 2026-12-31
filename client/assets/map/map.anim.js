@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createWardenCabinAnimator } from '../buildings/cabin/cabin.anim.js';
 import { createWatchpostAnimator } from '../buildings/watchpost/watchpost.anim.js';
 import { createSouthReachStationAnimator } from '../buildings/south_reach_station/south_reach_station.anim.js';
+import { createAirfieldAnimator } from '../buildings/airfield/airfield.anim.js';
 
 /**
  * Create valley player locomotion, collision, rock climbing/sitting, fly mode,
@@ -20,6 +21,7 @@ export function createValleyController(world, camera, options = {}) {
     solidBoxes = [],
     wardenCabin,
     southReachStation,
+    airfield,
     watchposts = [],
     darkTreeColliders,
     climbableRocks,
@@ -80,6 +82,10 @@ export function createValleyController(world, camera, options = {}) {
         onOpenMap,
         onCycleTime
       })
+    : null;
+
+  const airfieldAnimator = airfield
+    ? createAirfieldAnimator(airfield.asset)
     : null;
 
   const watchpostAnimators = new Map();
@@ -526,6 +532,9 @@ export function createValleyController(world, camera, options = {}) {
       const activeSrItem = activeHit && activeHit.kind === 'southReach' ? activeHit.item : null;
       southReachAnimator.update(dt, elapsed, activeSrItem);
       if (activeSrItem) interactLabel = southReachAnimator.getInteractLabel(activeSrItem);
+    }
+    if (airfieldAnimator && airfield && camera.position.distanceToSquared(airfield.pos) < 420 * 420) {
+      airfieldAnimator.update(dt, elapsed);
     }
     for (let i = 0; i < watchposts.length; i++) {
       const wp = watchposts[i];

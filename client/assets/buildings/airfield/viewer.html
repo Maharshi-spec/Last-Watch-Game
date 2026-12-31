@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Abandoned Airfield — Complete 3D Asset</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #1a1612;
+      font-family: 'Inter', system-ui, sans-serif;
+      color: #f4ece1;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .glass {
+      background: rgba(24, 19, 15, 0.74);
+      border: 1px solid rgba(255, 224, 178, 0.24);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .cam-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(246, 236, 220, 0.9);
+      border: 1px solid transparent;
+      transition: all 0.16s ease;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .cam-btn:hover { background: rgba(242, 168, 92, 0.22); color: #fff6e6; }
+    .cam-btn.active {
+      background: #e09145;
+      color: #1c130b;
+      border-color: rgba(255, 232, 190, 0.7);
+      font-weight: 700;
+    }
+    #gfx-panel::-webkit-scrollbar { width: 5px; }
+    #gfx-panel::-webkit-scrollbar-thumb { background: rgba(224, 145, 69, 0.55); border-radius: 99px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="top-bar" class="fixed top-3 left-3 right-3 flex flex-wrap justify-between items-start gap-2 pointer-events-none z-20">
+    <div class="glass rounded-xl px-4 py-2.5 shadow-xl pointer-events-auto">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+        <h1 class="text-sm font-extrabold tracking-wide text-amber-100 uppercase">Abandoned Airfield</h1>
+        <span class="mono text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/30">31 GFX</span>
+      </div>
+      <div class="mono text-[10px] sm:text-[11px] text-amber-200/80 mt-0.5">
+        360×120m Area • 320×24m Runway • 4 Walk-In Interiors • Full PBR &amp; Post-FX
+      </div>
+    </div>
+
+    <div class="glass rounded-xl p-1.5 flex flex-wrap items-center gap-1 pointer-events-auto shadow-xl">
+      <button class="cam-btn active" id="mode-orbit" type="button">Orbit</button>
+      <button class="cam-btn" id="mode-walk" type="button">Walk [WASD]</button>
+      <div class="w-px h-5 bg-amber-100/20 mx-0.5 hidden sm:block"></div>
+      <button class="cam-btn" id="toggle-time" type="button">Golden Hour</button>
+      <button class="cam-btn" id="toggle-gfx" type="button">GFX [31]</button>
+      <button class="cam-btn" id="toggle-ui" type="button">Hide [H]</button>
+    </div>
+  </div>
+
+  <div id="gfx-panel" class="hidden fixed top-20 right-3 w-72 max-w-[92vw] max-h-[68vh] overflow-y-auto glass rounded-xl p-3 shadow-2xl z-30 text-[11px] leading-relaxed">
+    <div class="flex items-center justify-between border-b border-amber-200/20 pb-2 mb-2">
+      <span class="font-bold text-amber-200 uppercase tracking-wider text-[10px]">Active Pipeline (31 Techniques)</span>
+      <button id="close-gfx" type="button" class="text-amber-200/70 hover:text-amber-100 font-bold px-2 py-0.5">✕</button>
+    </div>
+    <ol class="list-decimal list-inside space-y-1 text-amber-100/85 mono text-[10px]">
+      <li><b class="text-amber-300">Displacement Map</b> — Terrain &amp; dented crash planes</li>
+      <li><b class="text-amber-300">Procedural Texture</b> — Rivets, crates, tools &amp; CRT</li>
+      <li><b class="text-amber-300">PBR Textures</b> — Planes, props, tools &amp; floors</li>
+      <li><b class="text-amber-300">Roughness Map</b> — Gloss aluminum vs rust &amp; oil</li>
+      <li><b class="text-amber-300">Emissive Material</b> — Gauges, radar, EXIT &amp; sparks</li>
+      <li><b class="text-amber-300">Texture Splatting</b> — Grass/Dirt/Rock blend</li>
+      <li><b class="text-amber-300">Soft Shadows</b> — PCFSoftShadowMap 2048px</li>
+      <li><b class="text-amber-300">Ambient Occlusion</b> — Panel seams &amp; crate AO</li>
+      <li><b class="text-amber-300">Global Illumination</b> — Hemi + interior bounce</li>
+      <li><b class="text-amber-300">Volumetric Lighting</b> — Sunbeams, headlights &amp; tower</li>
+      <li><b class="text-amber-300">Volumetric Fog</b> — Depth-attenuated FogExp2</li>
+      <li><b class="text-amber-300">Bloom</b> — Nav strobes, CRT, sparks &amp; tubes</li>
+      <li><b class="text-amber-300">HDRI Sky</b> — Reflected on plane skins &amp; glass</li>
+      <li><b class="text-amber-300">Fractal Tree</b> — Recursive branching generators</li>
+      <li><b class="text-amber-300">Procedural Noise</b> — Grime, weathering &amp; dents</li>
+      <li><b class="text-amber-300">Turbulence Texture</b> — FBM soot, rust &amp; oil swirls</li>
+      <li><b class="text-amber-300">Procedural Geometry</b> — Radial engines &amp; trusses</li>
+      <li><b class="text-amber-300">WFC Layout</b> — Adjacency-solved ruin grid</li>
+      <li><b class="text-amber-300">Volumetric Clouds</b> — Layered drifting 3D sky</li>
+      <li><b class="text-amber-300">Atmospheric Scatter</b> — Rayleigh/Mie horizon dome</li>
+      <li><b class="text-amber-300">Blue Hour Lighting</b> — Golden → Dusk → Blue</li>
+      <li><b class="text-amber-300">Color Grading</b> — ACES + tint/contrast LUT</li>
+      <li><b class="text-amber-300">Flow Map Distortion</b> — Oil spills, fuel &amp; puddles</li>
+      <li><b class="text-amber-300">Particle System</b> — Interior dust, sparks &amp; smoke</li>
+      <li><b class="text-amber-300">Cloth Simulation</b> — Windsock, banners &amp; ribbons</li>
+      <li><b class="text-amber-300">Verlet Cloth</b> — Flag, hangar banner &amp; curtains</li>
+      <li><b class="text-amber-300">Motion Blur</b> — Velocity-reactive post-FX</li>
+      <li><b class="text-amber-300">Subsurface Scatter</b> — Tarps, tents &amp; wing covers</li>
+      <li><b class="text-amber-300">Interior Mapping</b> — Shacks &amp; cockpit depth</li>
+      <li><b class="text-amber-300">Decal Projection</b> — Roundels, soot, oil &amp; tracks</li>
+      <li><b class="text-amber-300">Rigged Character</b> — Bone-joint patrolling guard</li>
+    </ol>
+  </div>
+
+  <div id="bottom-bar" class="fixed bottom-3 left-1/2 -translate-x-1/2 max-w-[96vw] z-20">
+    <div class="glass rounded-xl p-1.5 flex flex-wrap justify-center gap-1 shadow-2xl">
+      <button class="cam-btn active" type="button" data-preset="overview">Overview</button>
+      <button class="cam-btn" type="button" data-preset="runway">Runway 22</button>
+      <button class="cam-btn" type="button" data-preset="hangar">Quonset Hangar</button>
+      <button class="cam-btn" type="button" data-preset="tower">Control Tower</button>
+      <button class="cam-btn" type="button" data-preset="maintenance">Maintenance</button>
+      <button class="cam-btn" type="button" data-preset="warehouse">Warehouse</button>
+      <button class="cam-btn" type="button" data-preset="crashed">Crashed Plane</button>
+      <button class="cam-btn" type="button" data-preset="fuel">Fuel Tanks</button>
+      <button class="cam-btn" type="button" data-preset="vehicles">Truck &amp; Jeep</button>
+      <button class="cam-btn" type="button" data-preset="top">Top Layout</button>
+    </div>
+  </div>
+
+  <div id="hint-pill" class="fixed bottom-16 left-3 glass rounded-lg px-3 py-1.5 text-[11px] text-amber-100/80 hidden md:block pointer-events-none z-20">
+    <span class="text-amber-300 font-semibold">Orbit:</span> Drag rotate • Scroll zoom • Right-drag pan &nbsp;|&nbsp;
+    <span class="text-amber-300 font-semibold">Walk:</span> WASD move • Q/E up/down • Drag look • Shift sprint
+  </div>
+
+  <div id="status-toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 glass rounded-lg px-3 py-1.5 text-[11px] text-amber-200 z-40 pointer-events-none"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+    import { createAirfield, AIRFIELD_CONSTANTS } from './airfield.model.js';
+    import { createAirfieldAnimator } from './airfield.anim.js';
+
+    const toastEl = document.getElementById('status-toast');
+    let toastTimer = null;
+    function showToast(msg, ms = 2600) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), ms);
+    }
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcab69b);
+    scene.fog = new THREE.FogExp2(0xcab69b, 0.0018);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.2, 1600);
+    camera.position.set(145, 76, 136);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    container.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.22, 0.55, 0.88
+    );
+    composer.addPass(bloomPass);
+
+    const colorGradeMotionShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uTint: { value: new THREE.Vector3(1.03, 1.0, 0.94) },
+        uContrast: { value: 1.06 },
+        uSaturation: { value: 1.08 },
+        uBlurDir: { value: new THREE.Vector2(0.0, 0.0) }
+      },
+      vertexShader: /* glsl */`
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse;
+        uniform vec3 uTint;
+        uniform float uContrast;
+        uniform float uSaturation;
+        uniform vec2 uBlurDir;
+        varying vec2 vUv;
+        void main() {
+          vec4 acc = texture2D(tDiffuse, vUv) * 0.4;
+          acc += texture2D(tDiffuse, vUv + uBlurDir * 1.0) * 0.2;
+          acc += texture2D(tDiffuse, vUv - uBlurDir * 1.0) * 0.2;
+          acc += texture2D(tDiffuse, vUv + uBlurDir * 2.0) * 0.1;
+          acc += texture2D(tDiffuse, vUv - uBlurDir * 2.0) * 0.1;
+          vec3 col = acc.rgb;
+          col = (col - 0.5) * uContrast + 0.5;
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          col = mix(vec3(luma), col, uSaturation) * uTint;
+          vec2 d = vUv - 0.5;
+          col *= 1.0 - dot(d, d) * 0.26;
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
+        }
+      `
+    };
+    const gradePass = new ShaderPass(colorGradeMotionShader);
+    composer.addPass(gradePass);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 2;
+    controls.maxDistance = 460;
+    controls.target.set(0, 6, 0);
+
+    const hemiLight = new THREE.HemisphereLight(0xf6e6c8, 0x615241, 0.92);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffe1b0, 1.85);
+    sunLight.position.set(130, 115, 95);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.left = -210;
+    sunLight.shadow.camera.right = 210;
+    sunLight.shadow.camera.top = 140;
+    sunLight.shadow.camera.bottom = -140;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 500;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const fillLight = new THREE.DirectionalLight(0x9cb4d1, 0.5);
+    fillLight.position.set(-110, 60, -90);
+    scene.add(fillLight);
+    const bounceLight = new THREE.DirectionalLight(0xc29c6d, 0.28);
+    bounceLight.position.set(0, -18, 0);
+    scene.add(bounceLight);
+
+    // Sky dome with atmospheric scattering & volumetric drifting clouds
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.65, 0.45, 0.5).normalize() },
+        uZenith: { value: new THREE.Color(0x527ba8) },
+        uHorizon: { value: new THREE.Color(0xdcc29e) },
+        uSunColor: { value: new THREE.Color(0xffe0a3) },
+        uCloudColor: { value: new THREE.Color(0xf6ead6) }
+      },
+      vertexShader: /* glsl */`
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunColor;
+        uniform vec3 uCloudColor;
+        varying vec3 vWorldDir;
+
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p){
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        float fbmC(vec2 p){
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+          return v;
+        }
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 sky = mix(uHorizon, uZenith, pow(h, 0.58));
+          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+          sky += uSunColor * (pow(sunDot, 12.0) * 0.4 + pow(sunDot, 220.0) * 1.4);
+          if (d.y > 0.04) {
+            vec2 uv = d.xz / (d.y + 0.14) * 1.35 + vec2(uTime * 0.008, uTime * 0.003);
+            float c1 = fbmC(uv);
+            float c2 = fbmC(uv * 2.1 + 3.4);
+            float cloud = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.35);
+            float lit = smoothstep(0.3, 0.9, fbmC(uv + uSunDir.xz * 0.08));
+            vec3 cCol = mix(uCloudColor * 0.72, uCloudColor + uSunColor * 0.25, lit);
+            sky = mix(sky, cCol, cloud * smoothstep(0.04, 0.28, d.y) * 0.78);
+          }
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(1100, 32, 20), skyMat));
+
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 16, 12), skyMat));
+    let envRT = null;
+    function refreshEnv() {
+      try {
+        const next = pmremGen.fromScene(envScene, 0.04);
+        scene.environment = next.texture;
+        if (envRT) envRT.dispose();
+        envRT = next;
+      } catch (err) {
+        console.warn('PMREM environment update skipped:', err);
+      }
+    }
+    refreshEnv();
+
+    // Build Abandoned Airfield model & animator from modular asset files
+    const airfield = createAirfield({ includeTerrain: true, includeAmbientDust: true });
+    scene.add(airfield.root);
+    const animator = createAirfieldAnimator(airfield);
+
+    const PRESETS = AIRFIELD_CONSTANTS.PRESETS;
+    let moveMode = 'orbit';
+    let yaw = 0, pitch = 0;
+    const keys = {};
+    let isDraggingLook = false, lastX = 0, lastY = 0;
+    let camLerp = null;
+
+    function setMode(mode) {
+      moveMode = mode;
+      controls.enabled = (mode === 'orbit');
+      document.getElementById('mode-orbit').classList.toggle('active', mode === 'orbit');
+      document.getElementById('mode-walk').classList.toggle('active', mode === 'walk');
+      if (mode === 'walk') {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        yaw = Math.atan2(dir.x, dir.z);
+        pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+        showToast('Walk mode: WASD move • Q/E up/down • Drag to look');
+      }
+    }
+
+    function goToPreset(name) {
+      const p = PRESETS[name];
+      if (!p) return;
+      document.querySelectorAll('[data-preset]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.preset === name);
+      });
+      setMode('orbit');
+      camLerp = {
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...p.pos),
+        startTgt: controls.target.clone(),
+        endTgt: new THREE.Vector3(...p.target),
+        t: 0
+      };
+    }
+
+    document.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => goToPreset(btn.dataset.preset));
+    });
+    document.getElementById('mode-orbit').addEventListener('click', () => setMode('orbit'));
+    document.getElementById('mode-walk').addEventListener('click', () => setMode('walk'));
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (e.code === 'KeyH') {
+        document.getElementById('bottom-bar').classList.toggle('hidden');
+        document.getElementById('hint-pill').classList.toggle('hidden');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      camLerp = null;
+      if (moveMode === 'walk') { isDraggingLook = true; lastX = e.clientX; lastY = e.clientY; }
+    });
+    window.addEventListener('pointerup', () => { isDraggingLook = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingLook || moveMode !== 'walk') return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      yaw -= dx * 0.0042;
+      pitch = Math.max(-1.42, Math.min(1.42, pitch - dy * 0.0042));
+    });
+
+    let timeIdx = 0;
+    const TIME_MODES = [
+      {
+        name: 'Golden Hour', bg: 0xcab69b, fog: 0xcab69b, fogD: 0.0018,
+        sunCol: 0xffe1b0, sunInt: 1.85, sunPos: [130, 115, 95], hemi: 0.92,
+        zenith: 0x527ba8, horizon: 0xdcc29e, tint: [1.03, 1.0, 0.94], bloom: 0.22
+      },
+      {
+        name: 'Sunset / Dusk', bg: 0x3a3245, fog: 0x3a3245, fogD: 0.0023,
+        sunCol: 0xff9f5c, sunInt: 1.25, sunPos: [-140, 42, 60], hemi: 0.46,
+        zenith: 0x262140, horizon: 0xe37d4f, tint: [1.08, 0.94, 0.92], bloom: 0.4
+      },
+      {
+        name: 'Blue Hour', bg: 0x1a2742, fog: 0x1c2b48, fogD: 0.0026,
+        sunCol: 0x89a8e0, sunInt: 0.72, sunPos: [-80, 32, -110], hemi: 0.38,
+        zenith: 0x0d1830, horizon: 0x35507d, tint: [0.88, 0.96, 1.12], bloom: 0.52
+      }
+    ];
+    document.getElementById('toggle-time').addEventListener('click', (e) => {
+      timeIdx = (timeIdx + 1) % TIME_MODES.length;
+      const m = TIME_MODES[timeIdx];
+      scene.background.setHex(m.bg);
+      scene.fog.color.setHex(m.fog);
+      scene.fog.density = m.fogD;
+      sunLight.color.setHex(m.sunCol);
+      sunLight.intensity = m.sunInt;
+      sunLight.position.set(...m.sunPos);
+      hemiLight.intensity = m.hemi;
+      skyMat.uniforms.uZenith.value.setHex(m.zenith);
+      skyMat.uniforms.uHorizon.value.setHex(m.horizon);
+      skyMat.uniforms.uSunDir.value.set(...m.sunPos).normalize();
+      gradePass.uniforms.uTint.value.set(...m.tint);
+      bloomPass.strength = m.bloom;
+      animator.setTimeMode(timeIdx);
+      refreshEnv();
+      e.target.textContent = m.name;
+    });
+
+    const gfxPanel = document.getElementById('gfx-panel');
+    document.getElementById('toggle-gfx').addEventListener('click', () => gfxPanel.classList.toggle('hidden'));
+    document.getElementById('close-gfx').addEventListener('click', () => gfxPanel.classList.add('hidden'));
+    document.getElementById('toggle-ui').addEventListener('click', () => {
+      document.getElementById('bottom-bar').classList.toggle('hidden');
+      document.getElementById('hint-pill').classList.toggle('hidden');
+    });
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth, h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
+    });
+
+    const clock = new THREE.Clock();
+    const prevCamPos = camera.position.clone();
+    let started = false;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      skyMat.uniforms.uTime.value = elapsed;
+      animator.update(dt, elapsed);
+
+      if (camLerp) {
+        camLerp.t = Math.min(1, camLerp.t + dt * 1.45);
+        const ease = camLerp.t < 0.5 ? 2 * camLerp.t * camLerp.t : 1 - Math.pow(-2 * camLerp.t + 2, 2) / 2;
+        camera.position.lerpVectors(camLerp.startPos, camLerp.endPos, ease);
+        controls.target.lerpVectors(camLerp.startTgt, camLerp.endTgt, ease);
+        if (camLerp.t >= 1) camLerp = null;
+      }
+
+      if (moveMode === 'orbit') {
+        controls.update();
+      } else {
+        const speed = (keys['ShiftLeft'] || keys['ShiftRight'] ? 28 : 11) * dt;
+        const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+        const right = new THREE.Vector3(-forward.z, 0, forward.x);
+        if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, speed);
+        if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -speed);
+        if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, speed);
+        if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -speed);
+        if (keys['KeyE'] || keys['Space']) camera.position.y += speed;
+        if (keys['KeyQ']) camera.position.y = Math.max(1.2, camera.position.y - speed);
+        camera.lookAt(
+          camera.position.x + Math.sin(yaw) * Math.cos(pitch),
+          camera.position.y + Math.sin(pitch),
+          camera.position.z + Math.cos(yaw) * Math.cos(pitch)
+        );
+      }
+
+      const camSpeed = camera.position.distanceTo(prevCamPos);
+      const blurMag = Math.min(0.004, camSpeed * 0.0007);
+      gradePass.uniforms.uBlurDir.value.set(blurMag, blurMag * 0.25);
+      prevCamPos.copy(camera.position);
+
+      composer.render();
+    }
+
+    function startLoop() {
+      if (started) return;
+      started = true;
+      animate();
+    }
+
+    if (document.readyState === 'complete') startLoop();
+    else window.addEventListener('load', startLoop);
+  </script>
+</body>
+</html>

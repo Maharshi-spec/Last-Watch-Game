@@ -9,10 +9,10 @@ import {
 } from '../buildings/cabin/cabin.model.js';
 import { createWatchpost } from '../buildings/watchpost/watchpost.model.js';
 import { createSouthReachStation } from '../buildings/south_reach_station/south_reach_station.model.js';
+import { createAirfield } from '../buildings/airfield/airfield.model.js';
 import { createBunker } from '../buildings/bunker/bunker.model.js';
 import {
   createFactory,
-  createAirfieldHangar,
   createPumpStation
 } from '../buildings/factory/factory.model.js';
 import {
@@ -91,6 +91,7 @@ export async function createValleyWorld(scene, options = {}) {
   const watchposts = [];
   let wardenCabin = null;
   let southReachStation = null;
+  let airfield = null;
 
   // Shared architecture material palette (single material set across all landmarks)
   const sharedMats = {
@@ -396,11 +397,10 @@ export async function createValleyWorld(scene, options = {}) {
         built = createFactory({ concreteMat: sharedMats.concrete, metalMat: sharedMats.metal });
         break;
       case 'airfield':
-        built = createAirfieldHangar({ metalMat: sharedMats.metal, concreteMat: sharedMats.concrete });
-        // Runway strip markings (360 x 120 m)
+        built = createAirfield({ includeTerrain: false, includeAmbientDust: false, decorate });
         built.root.position.set(x, y, z);
         poiGroup.add(built.root);
-        solidColliders.push({ x: x - 10, z: z - 21, r: 10.0 });
+        airfield = { asset: built, pos: new THREE.Vector3(x, y, z) };
         continue;
       case 'drill':
         built = createDrillDerrick({ metalMat: sharedMats.metal });
@@ -590,6 +590,7 @@ export async function createValleyWorld(scene, options = {}) {
     solidBoxes,
     wardenCabin,
     southReachStation,
+    airfield,
     watchposts,
     darkTreeColliders: forest.darkTreeColliders,
     climbableRocks: forest.climbableRocks,
