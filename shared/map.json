@@ -149,6 +149,7 @@
     "eastcrossing": { "label": "Eastern River Crossing",  "X": 2040, "Y": 920,  "yaw": 0.3,   "pitch": 0.0,   "onTower": false },
     "highland":     { "label": "Highland Observatory",    "X": 1430, "Y": 1660, "yaw": 0.7,   "pitch": -0.03, "onTower": false },
     "lakeplateau":  { "label": "Lake Backplateau",        "X": 1710, "Y": 620,  "yaw": 3.14159, "pitch": 0.1, "onTower": false },
-    "wardencabin":  { "label": "Warden Cabin",            "X": 328.5,"Y": 388,  "yaw": 3.14159, "pitch": -0.04, "onTower": false }
+    "wardencabin":  { "label": "Warden Cabin",            "X": 328.5,"Y": 388,  "yaw": 3.14159, "pitch": -0.04, "onTower": false },
+    "southreach":   { "label": "South Reach Station",     "X": 1785, "Y": 193.2,"yaw": -1.5708, "pitch": -0.05, "onTower": false }
   }
 }

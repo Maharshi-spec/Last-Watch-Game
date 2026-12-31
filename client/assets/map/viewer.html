@@ -211,6 +211,7 @@
       <button class="pill-btn" data-spot="tower1">Post 1 Tower</button>
       <button class="pill-btn" data-spot="bridge">Central Bridge</button>
       <button class="pill-btn" data-spot="wardencabin">Warden Cabin</button>
+      <button class="pill-btn" data-spot="southreach">South Reach</button>
       <button class="pill-btn" data-spot="hospital">Hospital</button>
       <div class="scenic-divider"></div>
       <button id="btn-fly" class="pill-btn">Fly (F)</button>
@@ -313,6 +314,7 @@
         if (document.pointerLockElement) document.exitPointerLock();
         journalModal.classList.add('open');
       },
+      onOpenMap: () => toggleMap(),
       onCycleTime: () => setMood(world.skySystem.getCurrentMood() + 1)
     });
 

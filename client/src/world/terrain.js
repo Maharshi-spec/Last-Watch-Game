@@ -199,6 +199,14 @@ export function createTerrainSystem(scene, mapData, options = {}) {
     evalRawHeight(cabinPoi.X, cabinPoi.Y + 24)
   ) * 0.25;
 
+  const rangerPoi = POIS.find(p => p.id === 'ranger') || { X: 1810, Y: 190 };
+  const rangerTargetH = (
+    evalRawHeight(rangerPoi.X - 40, rangerPoi.Y) +
+    evalRawHeight(rangerPoi.X + 40, rangerPoi.Y) +
+    evalRawHeight(rangerPoi.X, rangerPoi.Y - 40) +
+    evalRawHeight(rangerPoi.X, rangerPoi.Y + 40)
+  ) * 0.25;
+
   function getTerrainHeightMap(X, Y) {
     let h = evalRawHeight(X, Y);
 
@@ -251,6 +259,13 @@ export function createTerrainSystem(scene, mapData, options = {}) {
         if (d < 32) {
           const b = 1 - smoothstep(13, 32, d);
           h = h * (1 - b) + cabinTargetH * b;
+        }
+      } else if (poi.id === 'ranger') {
+        // Wide flat level pad matching surrounding terrain with zero hollow crater
+        // Fits the scaled 1.45x (34.8 x 23.2 m, corner radius ~20.9 m) South Reach Station
+        if (d < 48) {
+          const b = 1 - smoothstep(24, 48, d);
+          h = h * (1 - b) + rangerTargetH * b;
         }
       } else {
         const padR = Math.max(26, Math.min(62, (poi.clearedRadius ?? 28) * 1.1));
@@ -503,6 +518,12 @@ export function createTerrainSystem(scene, mapData, options = {}) {
       // Suppress grass under scaled 14x8.4m Warden Cabin (325, 375)
       if (Math.abs(X - 325) < 8.5 && Math.abs(Y - 375) < 6.5) {
         tmpCol.setHex(0x6d5239);
+        grassDensity = 0.0;
+      }
+
+      // Suppress grass under scaled 1.45x rotated 34.8x23.2m South Reach Station (1810, 190)
+      if (Math.abs(X - 1810) < 12.5 && Math.abs(Y - 190) < 18.0) {
+        tmpCol.setHex(0x9b7958);
         grassDensity = 0.0;
       }
 

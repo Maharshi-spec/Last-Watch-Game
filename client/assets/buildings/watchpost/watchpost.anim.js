@@ -45,7 +45,7 @@ export function createWatchpostAnimator(watchpost, options = {}) {
 
   function toggleFire(force) {
     fireOn = force !== undefined ? Boolean(force) : !fireOn;
-    fireLight.visible = fireOn;
+    if (fireLight) fireLight.visible = fireOn;
     flames.forEach(f => { f.visible = fireOn; });
     if (options.onFireChange) options.onFireChange(fireOn);
     return fireOn;
@@ -116,7 +116,7 @@ export function createWatchpostAnimator(watchpost, options = {}) {
 
     // Campfire flicker, oil lanterns & radio dial
     if (fireOn) {
-      fireLight.intensity = (nightMode ? 6.2 : 3.8) + Math.sin(t * 11) * 0.55 + Math.sin(t * 23) * 0.25;
+      if (fireLight) fireLight.intensity = (nightMode ? 6.2 : 3.8) + Math.sin(t * 11) * 0.55 + Math.sin(t * 23) * 0.25;
       flames.forEach((f, i) => {
         f.scale.y = 0.85 + Math.sin(t * 14 + i * 2.1) * 0.22;
         f.rotation.y = t * (1.8 + i);

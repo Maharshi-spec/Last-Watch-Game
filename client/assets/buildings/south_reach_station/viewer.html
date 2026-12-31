@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>South Reach Station — 24×16m Firewatch Diorama</title>
+<style>
+  :root {
+    --ink: #241712;
+    --amber: #e8a840;
+    --gold: #F2B632;
+    --rust: #b5482e;
+    --ivory: #f5efe4;
+    --charcoal: rgba(24, 21, 19, 0.85);
+    --border: rgba(245, 239, 228, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ivory);
+    background: #f5efe6;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+  body.explore canvas { cursor: crosshair; }
+
+  #err-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: #1b1715;
+    color: #f5efe4;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+  }
+  #err-overlay.show { display: flex; }
+  .err-box {
+    max-width: 480px;
+    background: #2b231f;
+    border: 2px solid var(--rust);
+    border-radius: 12px;
+    padding: 20px 24px;
+  }
+  .err-box h2 { margin: 0 0 8px; color: var(--amber); font-size: 18px; }
+  .err-box pre {
+    margin: 10px 0 0;
+    padding: 10px;
+    background: #161210;
+    border-radius: 6px;
+    font-size: 12px;
+    text-align: left;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+
+  header {
+    position: fixed;
+    left: 14px;
+    top: 12px;
+    z-index: 10;
+    pointer-events: none;
+    background: var(--charcoal);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    box-shadow: 0 8px 28px rgba(24, 17, 12, 0.22);
+    max-width: 360px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--ivory);
+    border-bottom: 2.5px solid var(--amber);
+    padding-bottom: 4px;
+    display: inline-block;
+  }
+  header p {
+    margin: 5px 0 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: rgba(245, 239, 228, 0.86);
+  }
+  .stats {
+    display: block;
+    margin-top: 3px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--amber);
+    font-size: 10.5px;
+  }
+
+  #compass {
+    position: fixed;
+    right: 14px;
+    top: 12px;
+    z-index: 10;
+    background: var(--charcoal);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--amber);
+    display: none;
+    align-items: center;
+    gap: 8px;
+  }
+  body.explore #compass { display: flex; }
+
+  #explore-hint {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    background: var(--charcoal);
+    color: var(--ivory);
+    border: 1px solid var(--border);
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    pointer-events: none;
+    display: none;
+    white-space: nowrap;
+    backdrop-filter: blur(8px);
+  }
+  body.explore #explore-hint { display: block; }
+
+  #reticle {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(36, 23, 18, 0.85);
+    pointer-events: none;
+    z-index: 9;
+    display: none;
+  }
+  body.explore #reticle { display: block; }
+
+  #prompt {
+    position: fixed;
+    left: 50%;
+    bottom: 70px;
+    transform: translateX(-50%) translateY(8px);
+    z-index: 12;
+    background: var(--charcoal);
+    color: var(--ivory);
+    border: 1.5px solid var(--gold);
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.30);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    backdrop-filter: blur(8px);
+  }
+  #prompt.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0);
+  }
+  #prompt .key {
+    background: var(--gold);
+    color: var(--ink);
+    font-weight: 800;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 114px;
+    transform: translateX(-50%) translateY(6px);
+    z-index: 12;
+    background: rgba(24, 21, 19, 0.92);
+    color: var(--ivory);
+    border: 1px solid rgba(232, 168, 64, 0.45);
+    padding: 7px 15px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    max-width: 92vw;
+    text-align: center;
+    backdrop-filter: blur(8px);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: center;
+    z-index: 11;
+    pointer-events: none;
+  }
+  nav button {
+    pointer-events: auto;
+    font: inherit;
+    font-size: 11.4px;
+    font-weight: 600;
+    padding: 6.5px 10.5px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--charcoal);
+    color: var(--ivory);
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+    transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.1s;
+    white-space: nowrap;
+  }
+  nav button:hover {
+    background: rgba(46, 40, 36, 0.94);
+    transform: translateY(-1px);
+  }
+  nav button.view { background: rgba(34, 29, 26, 0.80); }
+  nav button.primary {
+    background: var(--rust);
+    border-color: rgba(255, 200, 160, 0.35);
+    color: #fff;
+  }
+  nav button.primary:hover { background: #cb5438; }
+  nav button.on {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: var(--ink);
+  }
+  .sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(245, 239, 228, 0.22);
+    align-self: center;
+    margin: 0 2px;
+  }
+
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(18, 14, 12, 0.64);
+    backdrop-filter: blur(5px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-card {
+    background: #f4ebd8;
+    color: #2a1e16;
+    max-width: 560px;
+    width: 100%;
+    border-radius: 14px;
+    border: 3px solid #4e3322;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    padding: 20px 24px 18px;
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 2px solid rgba(78, 51, 34, 0.22);
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .modal-sub { font-size: 11px; font-weight: 700; color: #9c3f28; text-transform: uppercase; letter-spacing: 0.06em; }
+  .modal-head h2 { margin: 0; font-size: 19px; color: #362216; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab {
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1.5px solid #bfa988;
+    background: #eae0cc;
+    color: #4a3424;
+    cursor: pointer;
+  }
+  .tab.active { background: #4e3322; border-color: #4e3322; color: #f4ebd8; }
+  .modal-body { font-size: 13.5px; line-height: 1.6; color: #362418; min-height: 112px; }
+  .modal-body p { margin: 0 0 10px; }
+  .modal-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(78, 51, 34, 0.16);
+  }
+  .modal-sig { font-style: italic; font-size: 11.5px; color: #6e4e37; }
+  .modal-close {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 7px 16px;
+    border-radius: 8px;
+    border: none;
+    background: #4e3322;
+    color: #f4ebd8;
+    cursor: pointer;
+  }
+  .modal-close:hover { background: #311f14; }
+  #map-canvas-modal {
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 2px solid #7d6347;
+    display: block;
+  }
+
+  @media (max-width: 780px) {
+    header { left: 8px; top: 8px; padding: 8px 11px; max-width: 245px; }
+    h1 { font-size: 16px; }
+    header p { font-size: 10px; }
+    nav button { font-size: 10.2px; padding: 5.5px 8.5px; }
+    .sep { display: none; }
+    #explore-hint { display: none !important; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="err-overlay">
+  <div class="err-box">
+    <h2>WebGL Render Error</h2>
+    <p>South Reach Station could not initialize its 3D viewport.</p>
+    <pre id="err-msg"></pre>
+  </div>
+</div>
+
+<header>
+  <h1>South Reach Station</h1>
+  <p>
+    24.0 &times; 16.0 m Compound &middot; L-Station &middot; 14.4 m Tower
+    <span class="stats" id="stats">Loading...</span>
+  </p>
+</header>
+
+<div id="compass">000&deg; N &middot; Elev 0.0 m</div>
+<div id="explore-hint">WASD / Arrows: Move &middot; Shift: Sprint &middot; Click/Drag: Look &middot; E: Interact &middot; Esc: Exit</div>
+<div id="reticle"></div>
+
+<button id="prompt"><span class="key">E</span><span id="prompt-text">Interact</span></button>
+<div id="toast"></div>
+<nav id="nav"></nav>
+
+<div id="journal-modal" class="modal-bg" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <div class="modal-sub" id="j-date">Entry 01 &middot; Oct 04</div>
+        <h2>Station Field Logbook</h2>
+      </div>
+    </div>
+    <div class="tabs" id="j-tabs">
+      <button class="tab active" data-entry="0">Oct 04</button>
+      <button class="tab" data-entry="1">Oct 12</button>
+      <button class="tab" data-entry="2">Oct 19</button>
+    </div>
+    <div class="modal-body" id="j-body"></div>
+    <div class="modal-foot">
+      <span class="modal-sig">&mdash; Ranger Unit SR-04, South Reach</span>
+      <button class="modal-close" data-close="journal-modal">Close (Esc)</button>
+    </div>
+  </div>
+</div>
+
+<div id="map-modal" class="modal-bg" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <div class="modal-sub">Topographic Survey &middot; Elev 1,420 m</div>
+        <h2>Sector 4 &mdash; South Reach</h2>
+      </div>
+    </div>
+    <canvas id="map-canvas-modal" width="760" height="460"></canvas>
+    <div class="modal-foot">
+      <span class="modal-sig">Microwave Relay Active &middot; Azimuth 284&deg; W</span>
+      <button class="modal-close" data-close="map-modal">Close (Esc)</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createSouthReachStation, drawSectorMap, resolveSouthReachSurfaceY } from './south_reach_station.model.js';
+import { createSouthReachStationAnimator } from './south_reach_station.anim.js';
+
+function showError(err) {
+  const el = document.getElementById('err-overlay');
+  const msg = document.getElementById('err-msg');
+  if (msg) msg.textContent = String(err && err.stack ? err.stack : err);
+  if (el) el.classList.add('show');
+}
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.07;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+
+  const PRESETS = [
+    {
+      name: 'Golden Hour',
+      bg: '#f5efe6',
+      hemiSky: '#88a1c4', hemiGround: '#593e2e', hemiInt: 1.08,
+      sunCol: '#ffc27e', sunInt: 2.38, sunPos: [-17, 11, 18],
+      glassEmissive: 0.14, dustOpacity: 0.72, lampBoost: 1.0, beaconBoost: 1.0, headlightBase: 0.0
+    },
+    {
+      name: 'Day',
+      bg: '#f4f6f8',
+      hemiSky: '#ffffff', hemiGround: '#87786a', hemiInt: 1.55,
+      sunCol: '#fff8ea', sunInt: 2.08, sunPos: [14, 22, 16],
+      glassEmissive: 0.05, dustOpacity: 0.28, lampBoost: 0.55, beaconBoost: 0.7, headlightBase: 0.0
+    },
+    {
+      name: 'Sunset',
+      bg: '#e8d5cc',
+      hemiSky: '#7c6288', hemiGround: '#422923', hemiInt: 0.92,
+      sunCol: '#ff7d40', sunInt: 2.52, sunPos: [-22, 6.2, 14],
+      glassEmissive: 0.35, dustOpacity: 0.86, lampBoost: 1.45, beaconBoost: 1.8, headlightBase: 0.0
+    },
+    {
+      name: 'Night',
+      bg: '#1b2230',
+      hemiSky: '#3b4f7a', hemiGround: '#1a1b26', hemiInt: 0.45,
+      sunCol: '#9eb8e8', sunInt: 0.42, sunPos: [-12, 18, -12],
+      glassEmissive: 0.55, dustOpacity: 0.42, lampBoost: 2.1, beaconBoost: 2.8, headlightBase: 6.5
+    }
+  ];
+  let presetIdx = 0;
+  scene.background = new THREE.Color(PRESETS[0].bg);
+
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 180);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI * 0.492;
+  controls.minDistance = 1.8;
+  controls.maxDistance = 56.0;
+
+  const hemi = new THREE.HemisphereLight('#88a1c4', '#593e2e', 1.08);
+  const sun = new THREE.DirectionalLight('#ffc27e', 2.38);
+  sun.position.set(-17, 11, 18);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 15, bottom: -15, near: 2, far: 64 });
+  sun.shadow.bias = -0.00045;
+  sun.shadow.normalBias = 0.024;
+  scene.add(hemi, sun);
+
+  const studioFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(160, 160),
+    new THREE.ShadowMaterial({ opacity: 0.17 })
+  );
+  studioFloor.position.y = -0.28;
+  studioFloor.rotation.x = -Math.PI / 2;
+  studioFloor.receiveShadow = true;
+  scene.add(studioFloor);
+
+  drawSectorMap(document.getElementById('map-canvas-modal').getContext('2d'), 760, 460);
+
+  let soundOn = false;
+  let audioCtx = null;
+  function getAudio() {
+    if (!soundOn) return null;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    } catch (_) { return null; }
+  }
+  function playClick(f = 520) {
+    const ctx = getAudio(); if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(f, ctx.currentTime); o.frequency.exponentialRampToValueAtTime(f * 0.5, ctx.currentTime + 0.06);
+    g.gain.setValueAtTime(0.1, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.07);
+  }
+  function playCreak(f = 220) {
+    const ctx = getAudio(); if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f, ctx.currentTime); o.frequency.linearRampToValueAtTime(f * 0.7, ctx.currentTime + 0.22);
+    g.gain.setValueAtTime(0.05, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.24);
+  }
+  function playHorn() {
+    const ctx = getAudio(); if (!ctx) return;
+    const now = ctx.currentTime;
+    [330, 415].forEach(f => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f, now);
+      g.gain.setValueAtTime(0.06, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      o.connect(g).connect(ctx.destination); o.start(now); o.stop(now + 0.38);
+    });
+  }
+
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  const showToast = msg => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  };
+
+  const station = createSouthReachStation({ enablePointLights: true });
+  scene.add(station.root);
+
+  const animator = createSouthReachStationAnimator(station, {
+    onToast: showToast,
+    onOpenJournal: () => document.getElementById('journal-modal').classList.add('open'),
+    onOpenMap: () => document.getElementById('map-modal').classList.add('open'),
+    onCycleTime: () => cyclePreset(),
+    playClick,
+    playCreak,
+    playHorn
+  });
+
+  // Viewer-only scale ruler (24x16m, 14.4m tower, 1.80m reference figure)
+  const rulerGroup = new THREE.Group();
+  rulerGroup.visible = false;
+  scene.add(rulerGroup);
+  const rulerAcc = new THREE.MeshStandardMaterial({ color: '#F2B632', flatShading: true, roughness: 0.89 });
+  const personMat = new THREE.MeshStandardMaterial({ color: '#2c3036', flatShading: true, roughness: 0.89 });
+  const rTower = new THREE.Mesh(new THREE.BoxGeometry(0.08, 14.4, 0.08), rulerAcc);
+  rTower.position.set(12.24, 7.2, -3.96);
+  const rWidth = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.04, 0.08), rulerAcc);
+  rWidth.position.set(0, 0.04, 8.89);
+  const fig = new THREE.Group();
+  fig.position.set(-4.99, 0, 8.9);
+  const fLegL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.15), personMat); fLegL.position.set(-0.11, 0.42, 0);
+  const fLegR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.15), personMat); fLegR.position.set(0.11, 0.42, 0);
+  const fTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.64, 0.22), personMat); fTorso.position.set(0, 1.16, 0);
+  const fHead = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), personMat); fHead.position.set(0, 1.66, 0);
+  fig.add(fLegL, fLegR, fTorso, fHead);
+  rulerGroup.add(rTower, rWidth, fig);
+
+  document.getElementById('stats').textContent =
+    `${station.stats.tris.toLocaleString()} tris · ${station.stats.instancedBatches} InstancedMesh batches (${station.stats.totalInstances} instances)`;
+
+  const J_ENTRIES = [
+    { date: 'Entry 01 · Oct 04', body: '<p>L-Wing briefing table cleared and blueprint pinned. Microwave dish locked onto Watchpost North with zero drift.</p><p>SR-04 topped off with fuel from the shed lean-to drums.</p>' },
+    { date: 'Entry 02 · Oct 12', body: '<p>Picked up clear dispatch traffic on 168.4 MHz. Potbelly stove draws nicely once the stone flue warms up.</p><p>Remember to latch the tower security gate after checking the diesel generator.</p>' },
+    { date: 'Entry 03 · Oct 19', body: '<p>Inventoried the Storage Cabin: red toolbox, flare canisters, pegboard tools, and iron footlocker all stocked for winter watch.</p><p>All clear across Sector 4.</p>' }
+  ];
+  const jDate = document.getElementById('j-date');
+  const jBody = document.getElementById('j-body');
+  const showJ = i => {
+    jDate.textContent = J_ENTRIES[i].date;
+    jBody.innerHTML = J_ENTRIES[i].body;
+    document.querySelectorAll('#j-tabs .tab').forEach((b, k) => b.classList.toggle('active', k === i));
+  };
+  showJ(0);
+  document.querySelectorAll('#j-tabs .tab').forEach(b => { b.onclick = () => showJ(Number(b.dataset.entry)); });
+  document.querySelectorAll('.modal-close').forEach(b => {
+    b.onclick = () => document.getElementById(b.dataset.close).classList.remove('open');
+  });
+
+  let exploreMode = false;
+  const player = { pos: new THREE.Vector3(-2.2, 0, 11.4), yaw: 0, pitch: 0.04, bob: 0 };
+  const keys = {};
+
+  function updatePlayer(dt) {
+    const fwd = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+    const str = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+    const spd = (keys['ShiftLeft'] || keys['ShiftRight']) ? 6.2 : 3.8;
+    if (fwd || str) {
+      const sin = Math.sin(player.yaw);
+      const cos = Math.cos(player.yaw);
+      const vx = -sin * fwd + cos * str;
+      const vz = -cos * fwd - sin * str;
+      const len = Math.hypot(vx, vz) || 1;
+      const nx = THREE.MathUtils.clamp(player.pos.x + (vx / len) * spd * dt, -14, 14);
+      let nz = THREE.MathUtils.clamp(player.pos.z + (vz / len) * spd * dt, -10, 13);
+      const inGate = nx > -4.0 && nx < -0.4;
+      if (Math.abs(nz - 8.0) < 0.35 && !(inGate && animator.state.gateOpen)) {
+        nz = player.pos.z < 8.0 ? 7.65 : 8.35;
+      }
+      player.pos.x = nx;
+      player.pos.z = nz;
+      player.pos.y += (resolveSouthReachSurfaceY(nx, nz) - player.pos.y) * Math.min(1, dt * 16);
+      player.bob += dt * (spd > 5 ? 13 : 9);
+    } else {
+      player.bob = 0;
+    }
+    camera.position.set(player.pos.x, player.pos.y + 1.65 + Math.sin(player.bob) * 0.032, player.pos.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
+  }
+
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2(-99, -99);
+  let hovered = null;
+  let active = null;
+  const camGoalPos = new THREE.Vector3();
+  const camGoalTarget = new THREE.Vector3();
+  let camLerping = false;
+  controls.addEventListener('start', () => { camLerping = false; });
+
+  renderer.domElement.addEventListener('pointerdown', e => {
+    lastX = e.clientX; lastY = e.clientY;
+    if (exploreMode) {
+      dragging = true;
+      if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+        try { renderer.domElement.requestPointerLock(); } catch (_) {}
+      }
+    }
+  });
+  window.addEventListener('pointermove', e => {
+    const r = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    if (exploreMode) {
+      if (document.pointerLockElement === renderer.domElement) {
+        player.yaw -= e.movementX * 0.0024;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0024, -1.25, 1.25);
+      } else if (dragging) {
+        player.yaw -= (e.clientX - lastX) * 0.0045;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - (e.clientY - lastY) * 0.0045, -1.25, 1.25);
+        lastX = e.clientX; lastY = e.clientY;
+      }
+    }
+  });
+  window.addEventListener('pointerup', e => {
+    if (exploreMode) dragging = false;
+    else if (Math.hypot(e.clientX - lastX, e.clientY - lastY) < 6 && hovered) animator.triggerInteract(hovered.id);
+  });
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'KeyE' && active) animator.triggerInteract(active.id);
+    if (e.code === 'Escape') {
+      document.querySelectorAll('.modal-bg').forEach(m => m.classList.remove('open'));
+      if (exploreMode) setExplore(false);
+    }
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  const nav = document.getElementById('nav');
+  const promptEl = document.getElementById('prompt');
+  const promptText = document.getElementById('prompt-text');
+  promptEl.onclick = () => { if (active) animator.triggerInteract(active.id); };
+
+  const addBtn = (label, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.onclick = () => fn(b);
+    nav.appendChild(b);
+    return b;
+  };
+  const addSep = () => {
+    const d = document.createElement('div');
+    d.className = 'sep';
+    nav.appendChild(d);
+  };
+
+  function setRoofState(s) {
+    animator.setRoofState(s);
+    roofBtn.textContent = s === 0 ? 'Roofs: Full' : (s === 1 ? 'Roofs: Cutaway' : 'Roofs: Off');
+    roofBtn.classList.toggle('on', s > 0);
+  }
+  function applyPreset(i) {
+    presetIdx = i;
+    const p = PRESETS[i];
+    scene.background.set(p.bg);
+    hemi.color.set(p.hemiSky);
+    hemi.groundColor.set(p.hemiGround);
+    hemi.intensity = p.hemiInt;
+    sun.color.set(p.sunCol);
+    sun.intensity = p.sunInt;
+    sun.position.set(...p.sunPos);
+    station.materials.glass.emissiveIntensity = p.glassEmissive;
+    station.parts.dustMat.opacity = p.dustOpacity;
+    animator.state.lampBoost = p.lampBoost;
+    animator.state.beaconBoost = p.beaconBoost;
+    animator.state.headlightBase = p.headlightBase;
+    timeBtn.textContent = `Mood: ${p.name}`;
+  }
+  const cyclePreset = () => applyPreset((presetIdx + 1) % PRESETS.length);
+
+  function goView(x, y, z, tx = 0, ty = 2.0, tz = 0) {
+    if (exploreMode) setExplore(false);
+    camGoalPos.set(x, y, z);
+    camGoalTarget.set(tx, ty, tz);
+    camLerping = true;
+  }
+
+  const exploreBtn = addBtn('Explore (WASD)', () => setExplore(!exploreMode), 'primary');
+  function setExplore(on) {
+    exploreMode = on;
+    document.body.classList.toggle('explore', on);
+    exploreBtn.classList.toggle('on', on);
+    exploreBtn.textContent = on ? 'Exit Explore' : 'Explore (WASD)';
+    controls.enabled = !on;
+    if (on) {
+      setRoofState(0);
+      player.pos.set(-2.2, 0, 11.4);
+      player.yaw = 0;
+      player.pitch = 0.04;
+      showToast('Walk to the gate & press E to explore South Reach Station');
+    } else {
+      if (document.pointerLockElement) document.exitPointerLock();
+      camera.rotation.set(0, 0, 0);
+      goView(-20, 13.5, 22, 0, 2.0, -0.5);
+    }
+  }
+
+  addSep();
+  addBtn('Hero', () => { setRoofState(0); goView(-20, 13.5, 22, 0, 2.0, -0.5); }, 'view');
+  addBtn('Top', () => { setRoofState(0); goView(0, 34, 0.05, 0, 0, 0); }, 'view');
+  addBtn('Station Int', () => { setRoofState(1); goView(-1.8, 7.6, 6.2, -1.4, 1.3, -3.5); }, 'view');
+  addBtn('Shed Int', () => { setRoofState(1); goView(2.2, 5.4, 8.2, 7.9, 1.1, 3.6); }, 'view');
+  addBtn('Radio Tower', () => { setRoofState(0); goView(1.2, 11.5, 5.2, 8.1, 6.8, -4.0); }, 'view');
+  addBtn('SUV', () => { setRoofState(0); goView(-11.4, 2.8, 8.2, -7.2, 1.0, 3.8); }, 'view');
+
+  addSep();
+  const roofBtn = addBtn('Roofs: Full', () => setRoofState((animator.state.roofState + 1) % 3));
+  const timeBtn = addBtn('Mood: Golden Hour', cyclePreset);
+  const outBtn = addBtn('Outlines', () => {
+    const next = !animator.state.edgesVisible;
+    animator.setOutlinesVisible(next);
+    outBtn.classList.toggle('on', next);
+  });
+  outBtn.classList.add('on');
+  const rulerBtn = addBtn('Ruler', () => {
+    rulerGroup.visible = !rulerGroup.visible;
+    rulerBtn.classList.toggle('on', rulerGroup.visible);
+  });
+  const soundBtn = addBtn('Sound', () => {
+    soundOn = !soundOn;
+    soundBtn.classList.toggle('on', soundOn);
+    if (soundOn) playClick(540);
+  });
+
+  function resize() {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  controls.target.set(0, 2.0, -0.5);
+  camera.position.set(-20, 13.5, 22);
+  controls.update();
+  applyPreset(0);
+
+  const clock = new THREE.Clock();
+  const camDir = new THREE.Vector3();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+
+    active = null;
+    if (exploreMode) {
+      updatePlayer(dt);
+      camera.getWorldDirection(camDir);
+      const deg = (Math.round((Math.atan2(camDir.x, -camDir.z) * 180) / Math.PI) + 360) % 360;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      document.getElementById('compass').textContent = `${String(deg).padStart(3, '0')}° ${dirs[Math.round(deg / 45) % 8]} · Elev ${player.pos.y.toFixed(1)} m`;
+      let best = Infinity;
+      for (const it of station.interactables) {
+        const d = player.pos.distanceTo(it.anchor);
+        if (d < it.radius && d < best) { best = d; active = it; }
+      }
+    } else {
+      if (camLerping) {
+        const k = Math.min(1, dt * 5.2);
+        camera.position.lerp(camGoalPos, k);
+        controls.target.lerp(camGoalTarget, k);
+        if (camera.position.distanceTo(camGoalPos) < 0.05) camLerping = false;
+      }
+      controls.update();
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(station.worldRoot.children, true);
+      hovered = null;
+      for (const h of hits) {
+        if (h.object.userData && h.object.userData.interactId) {
+          hovered = station.interactables.find(it => it.id === h.object.userData.interactId) || null;
+          break;
+        }
+      }
+      active = hovered;
+    }
+
+    animator.update(dt, t, active);
+
+    if (active) {
+      promptText.textContent = animator.getInteractLabel(active);
+      promptEl.classList.add('show');
+    } else {
+      promptEl.classList.remove('show');
+    }
+
+    renderer.render(scene, camera);
+  });
+} catch (err) {
+  showError(err);
+}
+</script>
+</body>
+</html>

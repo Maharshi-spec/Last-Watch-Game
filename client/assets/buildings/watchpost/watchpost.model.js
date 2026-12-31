@@ -36,37 +36,38 @@ const flat = (hex, opts = {}) => new THREE.MeshStandardMaterial({
   side: opts.double ? THREE.DoubleSide : THREE.FrontSide
 });
 
-export function createWatchpostMaterials() {
+export function createWatchpostMaterials(decorate = m => m) {
+  const flatDec = (hex, opts = {}) => decorate(flat(hex, opts));
   return {
-    timberDark: flat('#4E3629', { roughness: 0.92 }),
-    timberMid: flat('#6B4C38', { roughness: 0.90 }),
-    timberLight: flat('#7D5B43', { roughness: 0.88 }),
-    roofWood: flat('#6B4A35', { roughness: 0.90 }),
-    roofDark: flat('#5A3D2B', { roughness: 0.92 }),
-    rafter: flat('#3B281E', { roughness: 0.92 }),
-    roofLower: flat('#6b4e3b', { roughness: 0.90, double: true }),
-    roofUpper: flat('#765843', { roughness: 0.90, double: true }),
-    roofTrim: flat('#4a3525', { roughness: 0.92 }),
-    flag: flat('#8B2E2A', { double: true, roughness: 0.86 }),
-    iron: flat('#4A4745', { roughness: 0.72, metalness: 0.24 }),
-    ironDark: flat('#33302E', { roughness: 0.68, metalness: 0.30 }),
-    stone: flat('#7B7872', { roughness: 0.94 }),
-    rubble: flat('#6D6A65', { roughness: 0.96 }),
-    scrapSteel: flat('#555b61', { roughness: 0.72, metalness: 0.30, double: true }),
-    scrapGunmetal: flat('#40454a', { roughness: 0.68, metalness: 0.35, double: true }),
-    scrapRust: flat('#7a4431', { roughness: 0.84, metalness: 0.20, double: true }),
-    scrapOliveGrey: flat('#5e6258', { roughness: 0.80, metalness: 0.18, double: true }),
-    drumSteel: flat('#5f666d', { roughness: 0.68, metalness: 0.32 }),
-    drumRust: flat('#7e3f30', { roughness: 0.80, metalness: 0.22 }),
-    drumOlive: flat('#555e4d', { roughness: 0.78, metalness: 0.20 }),
-    tire: flat('#2b2d30', { roughness: 0.94, metalness: 0.05 }),
-    hazardYellow: flat('#E5A922', { roughness: 0.78 }),
-    canvasLight: flat('#d8cbb4', { roughness: 0.92, double: true }),
-    canvasMid: flat('#c4b49a', { roughness: 0.92, double: true }),
-    tentTrim: flat('#4a3b30', { roughness: 0.92 }),
-    oliveMattress: flat('#586646', { roughness: 0.90 }),
-    blanketRed: flat('#8B2E2A', { roughness: 0.90 }),
-    brass: flat('#c99a3b', { roughness: 0.45, metalness: 0.45 }),
+    timberDark: flatDec('#4E3629', { roughness: 0.92 }),
+    timberMid: flatDec('#6B4C38', { roughness: 0.90 }),
+    timberLight: flatDec('#7D5B43', { roughness: 0.88 }),
+    roofWood: flatDec('#6B4A35', { roughness: 0.90 }),
+    roofDark: flatDec('#5A3D2B', { roughness: 0.92 }),
+    rafter: flatDec('#3B281E', { roughness: 0.92 }),
+    roofLower: flatDec('#6b4e3b', { roughness: 0.90, double: true }),
+    roofUpper: flatDec('#765843', { roughness: 0.90, double: true }),
+    roofTrim: flatDec('#4a3525', { roughness: 0.92 }),
+    flag: flatDec('#8B2E2A', { double: true, roughness: 0.86 }),
+    iron: flatDec('#4A4745', { roughness: 0.72, metalness: 0.24 }),
+    ironDark: flatDec('#33302E', { roughness: 0.68, metalness: 0.30 }),
+    stone: flatDec('#7B7872', { roughness: 0.94 }),
+    rubble: flatDec('#6D6A65', { roughness: 0.96 }),
+    scrapSteel: flatDec('#555b61', { roughness: 0.72, metalness: 0.30, double: true }),
+    scrapGunmetal: flatDec('#40454a', { roughness: 0.68, metalness: 0.35, double: true }),
+    scrapRust: flatDec('#7a4431', { roughness: 0.84, metalness: 0.20, double: true }),
+    scrapOliveGrey: flatDec('#5e6258', { roughness: 0.80, metalness: 0.18, double: true }),
+    drumSteel: flatDec('#5f666d', { roughness: 0.68, metalness: 0.32 }),
+    drumRust: flatDec('#7e3f30', { roughness: 0.80, metalness: 0.22 }),
+    drumOlive: flatDec('#555e4d', { roughness: 0.78, metalness: 0.20 }),
+    tire: flatDec('#2b2d30', { roughness: 0.94, metalness: 0.05 }),
+    hazardYellow: flatDec('#E5A922', { roughness: 0.78 }),
+    canvasLight: flatDec('#d8cbb4', { roughness: 0.92, double: true }),
+    canvasMid: flatDec('#c4b49a', { roughness: 0.92, double: true }),
+    tentTrim: flatDec('#4a3b30', { roughness: 0.92 }),
+    oliveMattress: flatDec('#586646', { roughness: 0.90 }),
+    blanketRed: flatDec('#8B2E2A', { roughness: 0.90 }),
+    brass: flatDec('#c99a3b', { roughness: 0.45, metalness: 0.45 }),
     amberGlow: new THREE.MeshStandardMaterial({
       color: '#F2B632',
       emissive: '#FFAE2B',
@@ -92,9 +93,11 @@ function geoTris(geo) {
  * Builds and returns the 12.0 m Old Frontier Watchpost Tower, 18 x 18 m scrap perimeter,
  * sliding gate, camp, and cabin interior props.
  */
-export function createWatchpost() {
+export function createWatchpost(options = {}) {
   const { B_HALF, GATE_HALF, DECK_Y } = WATCHPOST_CONSTANTS;
-  const MAT = createWatchpostMaterials();
+  const decorate = options.decorate || (m => m);
+  const enablePointLights = options.enablePointLights ?? true;
+  const MAT = createWatchpostMaterials(decorate);
   const outlineMat = new THREE.LineBasicMaterial({ color: '#1a1412' });
 
   let totalTris = 0;
@@ -706,7 +709,7 @@ export function createWatchpost() {
     addPart(new THREE.CylinderGeometry(0.10, 0.11, 0.05, 6), MAT.ironDark, g, { pos: [0, -0.14, 0] });
     const core = addPart(new THREE.CylinderGeometry(0.075, 0.07, 0.17, 6), MAT.amberGlow.clone(), g, { pos: [0, -0.03, 0], castShadow: false });
     lanternCores.push(core);
-    if (withLight) {
+    if (withLight && enablePointLights) {
       const l = new THREE.PointLight('#FFAE2B', 3.4, 9.0, 1.6);
       l.position.set(0, -0.05, 0);
       g.add(l);
@@ -756,9 +759,12 @@ export function createWatchpost() {
       outline: false
     }));
   }
-  const fireLight = new THREE.PointLight('#FFAE2B', 4.0, 9.0, 1.6);
-  fireLight.position.set(0, 0.48, 0);
-  fireGroup.add(fireLight);
+  let fireLight = null;
+  if (enablePointLights) {
+    fireLight = new THREE.PointLight('#FFAE2B', 4.0, 9.0, 1.6);
+    fireLight.position.set(0, 0.48, 0);
+    fireGroup.add(fireLight);
+  }
 
   registerInteractable({
     id: 'campfire',
@@ -951,6 +957,8 @@ export function createWatchpost() {
 
   return {
     root: worldRoot,
+    deckY: DECK_Y,
+    radius: 12.8,
     groups: {
       barrierGroup,
       gateSystem,
