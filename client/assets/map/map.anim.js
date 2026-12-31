@@ -13,6 +13,7 @@ export function createValleyController(world, camera, options = {}) {
     mapData,
     skySystem,
     terrain,
+    river,
     forest,
     grass,
     walkableBoxes,
@@ -37,10 +38,29 @@ export function createValleyController(world, camera, options = {}) {
   const culler = options.culler || null;
   const pixelController = options.pixelController || null;
   const maxRenderDist = options.maxRenderDist ?? 1950;
+  const rendererRef = options.renderer || null;
+  const connection = options.connection || null;
+  const monsterManager = options.monsterManager || null;
+  const effectsSystem = options.effectsSystem || null;
+  const remotePlayers = options.remotePlayers || null;
+  const carbine = options.carbine || null;
+  const carbineAnim = options.carbineAnim || null;
   const onToast = options.onToast || (() => {});
   const onOpenJournal = options.onOpenJournal || (() => onToast("Warden's Journal (Day 14): \"Keep the porch lantern lit after dusk.\""));
   const onOpenMap = options.onOpenMap || (() => onToast('Sector 4 Map: South Reach Relay active, Azimuth 284° W.'));
   const onCycleTime = options.onCycleTime || (() => {});
+
+  let flaresLeft = 2;
+  let justFired = false;
+  let netSyncAcc = 0;
+
+  if (carbine && carbine.root) {
+    carbine.root.position.set(0.24, -0.21, -0.38);
+    carbine.root.rotation.set(0, Math.PI / 2, 0);
+    carbine.root.scale.setScalar(0.82);
+    carbine.root.visible = false;
+    camera.add(carbine.root);
+  }
 
   const player = {
     pos: new THREE.Vector3(),
@@ -53,6 +73,7 @@ export function createValleyController(world, camera, options = {}) {
 
   let entered = false;
   let flyMode = false;
+  let autoBiomeMood = true;
   let sittingRock = null;
   let climbedRock = null;
   const keys = Object.create(null);
@@ -377,6 +398,73 @@ export function createValleyController(world, camera, options = {}) {
     onToast('Sitting on rock — press C to stand.');
   }
 
+  function shootCarbine(ndcX = 0, ndcY = 0) {
+    if (!carbineAnim || !entered) return false;
+    const fired = carbineAnim.fire();
+    if (!fired) return false;
+    justFired = true;
+
+    let hitMonsterId = null;
+    if (monsterManager) {
+      _ndc.set(ndcX, ndcY);
+      _raycaster.setFromCamera(_ndc, camera);
+      _raycaster.far = 60;
+      const hits = _raycaster.intersectObjects(monsterManager.root.children, true);
+      for (const h of hits) {
+        if (h.object.userData && h.object.userData.monsterId) {
+          hitMonsterId = h.object.userData.monsterId;
+          break;
+        }
+      }
+      _raycaster.far = Infinity;
+    }
+    if (connection) connection.fireShot({ hitMonsterId, damage: 20 });
+    return true;
+  }
+
+  function reloadCarbine() {
+    if (carbineAnim && entered) return carbineAnim.reload();
+    return false;
+  }
+
+  function sprayWater() {
+    if (!entered) return;
+    camera.getWorldDirection(_flyDir);
+    const origin = camera.position.clone().addScaledVector(_flyDir, 1.2);
+    origin.y -= 0.2;
+    if (effectsSystem) effectsSystem.spawnWaterSpray(origin, _flyDir);
+    const targetWorld = camera.position.clone().addScaledVector(_flyDir, 8.0);
+    const { X, Y } = worldToMap(targetWorld.x, targetWorld.z);
+    if (connection) connection.sprayWater(X, Y, 10.0, 0.45);
+  }
+
+  function throwFlare() {
+    if (!entered) return;
+    if (flaresLeft <= 0) {
+      onToast('No flares left! Resupply at the next supply drop.');
+      return;
+    }
+    flaresLeft--;
+    camera.getWorldDirection(_flyDir);
+    const targetWorld = camera.position.clone().addScaledVector(_flyDir, 10.0);
+    const { X, Y } = worldToMap(targetWorld.x, targetWorld.z);
+    if (effectsSystem) effectsSystem.spawnFlareBurst(targetWorld);
+    if (connection) connection.throwFlare(X, Y, targetWorld.y, 28.0);
+  }
+
+  function spawnDevMonsters() {
+    if (!connection) return;
+    const { X, Y } = worldToMap(player.pos.x, player.pos.z);
+    connection.spawnTestMonsters(X, Y, player.yaw);
+  }
+
+  function spawnDevFire() {
+    if (!connection) return;
+    const fwdX = -Math.sin(player.yaw);
+    const fwdY = Math.cos(player.yaw);
+    const { X, Y } = worldToMap(player.pos.x, player.pos.z);
+    connection.spawnTestFire(X + fwdX * 14, Y + fwdY * 14);
+  }
   function toggleFly() {
     flyMode = !flyMode;
     sittingRock = null;
@@ -491,20 +579,32 @@ export function createValleyController(world, camera, options = {}) {
         player.pos.x = Math.max(-MAP_W * 0.48, Math.min(MAP_W * 0.48, resolved.x));
         player.pos.z = Math.max(-MAP_H * 0.48, Math.min(MAP_H * 0.48, resolved.z));
 
-        if (keys.Space && player.onGround) {
-          player.vel.y = 8.4;
+        if (inWater && (player.pos.y - player.eyeHeight) < WATER_LEVEL - 0.35) {
+          // Real underwater sinking & swimming physics
+          if (keys.Space) {
+            player.vel.y = 4.4;
+          } else if (keys.KeyC) {
+            player.vel.y = -4.2;
+          } else {
+            player.vel.y = Math.max(-2.2, player.vel.y - 5.2 * dt);
+          }
           player.onGround = false;
+        } else {
+          if (keys.Space && player.onGround) {
+            player.vel.y = 8.4;
+            player.onGround = false;
+          }
+          player.vel.y -= 22.0 * dt;
         }
-        player.vel.y -= 22.0 * dt;
         player.pos.y += player.vel.y * dt;
 
         const walkY = getWalkableY(player.pos.x, player.pos.z, player.pos.y - player.eyeHeight);
-        const minEyeY = (inWater ? Math.max(walkY, WATER_LEVEL - 0.55) : walkY) + player.eyeHeight;
+        const minEyeY = walkY + player.eyeHeight;
         if (player.pos.y <= minEyeY) {
           player.pos.y = minEyeY;
           player.vel.y = 0;
           player.onGround = true;
-        } else {
+        } else if (!inWater) {
           player.onGround = false;
         }
       }
@@ -516,8 +616,72 @@ export function createValleyController(world, camera, options = {}) {
     }
 
     const groundY = getTerrainHeightWorld(camera.position.x, camera.position.z);
+    const isUnderwater = river ? river.updateUnderwater(dt, camera.position) : false;
+    skySystem.setUnderwater(isUnderwater ? 1.0 : 0.0);
+
+    // Biome-driven mood synchronization (each biome has its own matching theme & grass color)
+    if (autoBiomeMood) {
+      const { X, Y } = worldToMap(camera.position.x, camera.position.z);
+      const bio = terrain.getBiomeWeights(X, Y);
+      const riv = terrain.getRiverInfo(X, Y);
+      const dLake = Math.hypot(X - terrain.LAKE.X, Y - terrain.LAKE.Y);
+      let targetMood = 0; // Golden Sunset (Meadows / Aspen / Default)
+      if (bio.darkForest > 0.40) targetMood = 4;        // Twilight Mist
+      else if (bio.burned > 0.40) targetMood = 2;       // Fiery Dusk
+      else if (bio.copper > 0.40) targetMood = 5;       // Crimson Twilight
+      else if (bio.highland > 0.40 || groundY > 44) targetMood = 1; // Alpine Day
+      else if (dLake < terrain.LAKE.R + 75 || riv.dist < riv.halfW + 32) targetMood = 3; // Cool Morning
+
+      skySystem.blendToMood(targetMood, dt, {
+        grassUniforms: grass.grassUniforms,
+        waterUniforms: river ? river.waterUniforms : null,
+        renderer: rendererRef
+      });
+    }
+
     skySystem.update(elapsed, camera.position);
     grass.update(camera.position, player.pos.y - player.eyeHeight);
+
+    if (carbine && carbine.root) {
+      carbine.root.visible = entered && !isModalOpen;
+      if (carbineAnim && carbine.root.visible) {
+        const off = carbineAnim.update(dt);
+        const moving = entered && (keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD);
+        const bobX = moving ? Math.sin(elapsed * 8) * 0.008 : Math.sin(elapsed * 1.6) * 0.002;
+        const bobY = moving ? Math.abs(Math.cos(elapsed * 8)) * 0.01 : Math.cos(elapsed * 1.6) * 0.002;
+        carbine.root.position.set(0.24 + bobX, -0.21 - bobY, -0.38);
+        if (off) {
+          carbine.root.position.x += off.recoilZ * 0.15;
+        }
+      }
+    }
+
+    if (connection) {
+      connection.updateSolo(dt);
+      if (entered) {
+        netSyncAcc += dt;
+        if (netSyncAcc >= 0.05) {
+          netSyncAcc = 0;
+          const { X, Y } = worldToMap(player.pos.x, player.pos.z);
+          const moving = keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
+          const sprint = keys.ShiftLeft || keys.ShiftRight;
+          connection.sendPlayerState({
+            X,
+            Y,
+            y: player.pos.y - player.eyeHeight,
+            yaw: player.yaw,
+            pitch: player.pitch,
+            anim: moving ? (sprint ? 'Run' : 'Walk') : 'Idle',
+            firing: justFired
+          });
+          justFired = false;
+        }
+      }
+    }
+
+    if (monsterManager) monsterManager.update(dt);
+    if (effectsSystem) effectsSystem.update(dt, elapsed);
+    if (remotePlayers) remotePlayers.update(dt);
     let interactLabel = '';
     const activeHit = entered && !isModalOpen
       ? (raycastInteractable(0, 0) || findNearbyInteractable())
@@ -562,7 +726,15 @@ export function createValleyController(world, camera, options = {}) {
       pixelRatio = pixelController.update(elapsed, camera, groundY, fpsHint);
     }
 
-    return { visibleTerrain, visibleTrees, pixelRatio, interactLabel };
+    return {
+      visibleTerrain,
+      visibleTrees,
+      pixelRatio,
+      interactLabel,
+      isUnderwater,
+      activeMoodIdx: skySystem.getCurrentMood(),
+      flaresLeft
+    };
   }
 
   return {
@@ -571,6 +743,8 @@ export function createValleyController(world, camera, options = {}) {
     get entered() { return entered; },
     set entered(v) { entered = v; },
     get flyMode() { return flyMode; },
+    get autoBiomeMood() { return autoBiomeMood; },
+    setAutoBiomeMood: v => { autoBiomeMood = Boolean(v); },
     jumpToMapCoords,
     teleportScenic,
     interactAtCrosshair,
@@ -578,6 +752,13 @@ export function createValleyController(world, camera, options = {}) {
     climbNearestRock,
     toggleRockSit,
     toggleFly,
+    shootCarbine,
+    reloadCarbine,
+    sprayWater,
+    throwFlare,
+    spawnDevMonsters,
+    spawnDevFire,
+    getFlaresLeft: () => flaresLeft,
     update
   };
 }

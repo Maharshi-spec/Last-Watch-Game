@@ -170,6 +170,36 @@ export async function createValleyWorld(scene, options = {}) {
     addWpBox(0.40, 1.28, -0.80, 1.00, { localMinY: deckY - 0.5 });     // Bed
     addWpBox(-0.55, 0.55, 0.80, 1.24, { localMinY: deckY - 0.5 });     // Firewood stack
 
+    // Observation deck perimeter edge railings (prevents falling off top; keeps North stair entry [-2.26..-1.10] open)
+    addWpBox(-2.32, -2.20, -2.26, 2.26, { localMinY: deckY - 0.4 });   // Deck West rail
+    addWpBox(2.20, 2.32, -2.26, 2.26, { localMinY: deckY - 0.4 });     // Deck East rail
+    addWpBox(-2.26, 2.26, 2.20, 2.32, { localMinY: deckY - 0.4 });     // Deck South rail
+    addWpBox(-1.10, 2.26, -2.32, -2.20, { localMinY: deckY - 0.4 });   // Deck North rail (East of stair entry)
+
+    // Landing 3 edge railings (top of Flight 3 -> Deck entry)
+    addWpBox(-2.32, -1.08, -3.32, -3.22, { localMinY: deckY - 0.6 });  // Landing 3 North rail
+    addWpBox(-2.34, -2.24, -3.25, -2.22, { localMinY: deckY - 0.6 });  // Landing 3 West rail
+
+    // Stair Flight 3 handrails (z = -2.75, x: 2.15 -> -1.10, y: 5.10 -> 7.60)
+    addWpBox(-1.10, 2.22, -3.34, -3.26, { localMinY: 4.8, localMaxY: deckY + 1.1 }); // Flight 3 outer North rail
+    addWpBox(-1.10, 2.18, -2.24, -2.16, { localMinY: 4.8, localMaxY: deckY + 1.1 }); // Flight 3 inner South rail
+
+    // Landing 2 edge railings (x: 2.10..3.30, z: -3.30..-2.10, y = 5.10)
+    addWpBox(2.15, 3.34, -3.34, -3.26, { localMinY: 4.6, localMaxY: 6.3 });  // Landing 2 North rail
+    addWpBox(3.26, 3.34, -3.30, -2.15, { localMinY: 4.6, localMaxY: 6.3 });  // Landing 2 East rail
+
+    // Stair Flight 2 handrails (x = 2.75, z: 2.15 -> -2.15, y: 2.55 -> 5.10)
+    addWpBox(3.26, 3.34, -2.20, 2.20, { localMinY: 2.2, localMaxY: 5.8 });   // Flight 2 outer East rail
+    addWpBox(2.16, 2.24, -2.20, 2.20, { localMinY: 2.2, localMaxY: 5.8 });   // Flight 2 inner West rail
+
+    // Landing 1 edge railings (x: 2.10..3.30, z: 2.10..3.30, y = 2.55)
+    addWpBox(2.15, 3.34, 3.26, 3.34, { localMinY: 2.0, localMaxY: 3.8 });    // Landing 1 South rail
+    addWpBox(3.26, 3.34, 2.15, 3.30, { localMinY: 2.0, localMaxY: 3.8 });    // Landing 1 East rail
+
+    // Stair Flight 1 handrails (z = 2.75, x: -2.05 -> 2.15, y: 0 -> 2.55)
+    addWpBox(-2.05, 2.20, 3.26, 3.34, { localMinY: 0.25, localMaxY: 3.2 });  // Flight 1 outer South rail (keeps entry at x=-2.05 open)
+    addWpBox(-1.90, 2.18, 2.16, 2.24, { localMinY: 0.25, localMaxY: 3.2 });  // Flight 1 inner North rail
+
     // Observation deck walkable surface (stairs & landings resolved via resolveWatchpostSurfaceY)
     walkableBoxes.push({
       minX: x - 2.26 * WP_SCALE,

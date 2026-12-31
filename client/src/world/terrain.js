@@ -277,10 +277,10 @@ export function createTerrainSystem(scene, mapData, options = {}) {
       }
     }
 
-    // Silent Lake basin (R = 105 m)
+    // Silent Lake basin (R = 105 m, deepened to 5.5 m for diving & underwater exploration)
     const dLake = Math.hypot(X - LAKE.X, Y - LAKE.Y);
     const basin = 1 - smoothstep(LAKE.R - 18, LAKE.R + 12, dLake);
-    h = h * (1 - basin) + (WATER_LEVEL - 1.8) * basin;
+    h = h * (1 - basin) + (WATER_LEVEL - 5.5) * basin;
     const shoreBlend = smoothstep(LAKE.R - 25, LAKE.R - 7, dLake)
       * (1 - smoothstep(LAKE.R + 30, LAKE.R + 62, dLake));
     h = h * (1 - shoreBlend) + (WATER_LEVEL + 0.32) * shoreBlend;
@@ -311,7 +311,7 @@ export function createTerrainSystem(scene, mapData, options = {}) {
 
     if (riv.dist < riv.halfW + 9) {
       const carve = 1 - smoothstep(riv.halfW * 0.55, riv.halfW + 9, riv.dist);
-      let bedY = flushSection > 0.5 ? WATER_LEVEL - 2.3 : 1.8;
+      let bedY = flushSection > 0.5 ? WATER_LEVEL - 4.2 : WATER_LEVEL - 4.6;
       for (const f of FORDS) {
         const df = Math.hypot(X - f.X, Y - f.Y);
         if (df < f.R) {
@@ -339,7 +339,7 @@ export function createTerrainSystem(scene, mapData, options = {}) {
       const rimFlat = (1 - smoothstep(WATERFALL.poolR, WATERFALL.poolR + 28, dPool))
         * smoothstep(WATERFALL.poolX - 28, WATERFALL.poolX + 28, X);
       h = h * (1 - rimFlat * 0.85) + (WATER_LEVEL + 0.55) * (rimFlat * 0.85);
-      h = h * (1 - poolCarve) + (WATER_LEVEL - 3.6) * poolCarve;
+      h = h * (1 - poolCarve) + (WATER_LEVEL - 5.0) * poolCarve;
     }
 
     if (gorge > 0.01 && riv.dist > riv.halfW + 4 && riv.dist < riv.halfW + 64) {
@@ -376,12 +376,14 @@ export function createTerrainSystem(scene, mapData, options = {}) {
 
   const tmpCol = new THREE.Color();
   const groundPalette = {
-    meadow: new THREE.Color(0x9f7d49),
-    aspen: new THREE.Color(0x728348),
-    burned: new THREE.Color(0x51402f),
-    highland: new THREE.Color(0x527a63),
-    copper: new THREE.Color(0x966648),
-    darkForest: new THREE.Color(0x283638)
+    meadow: new THREE.Color(0xc4953b),       // Golden meadow grass
+    aspen: new THREE.Color(0x769a3f),        // Bright lime-emerald aspen grass
+    westernWoods: new THREE.Color(0x3a5d29), // Deep mossy forest grass
+    lakeRing: new THREE.Color(0x528046),     // Lush lakeside grass
+    burned: new THREE.Color(0x4c4130),       // Scorched ash-olive grass
+    highland: new THREE.Color(0x477a64),     // Crisp alpine blue-green turf
+    copper: new THREE.Color(0xb46334),       // Copper-russet autumn grass
+    darkForest: new THREE.Color(0x223c3b)    // Deep shadowed teal-indigo grass
   };
 
   for (let r = 0; r < texH; r++) {
@@ -438,7 +440,7 @@ export function createTerrainSystem(scene, mapData, options = {}) {
       const onPath = road.dSec < 2.8 || road.dTrail < 1.5;
 
       if (h < WATER_LEVEL - 0.12) {
-        tmpCol.setHex(0x7d654b);
+        tmpCol.setHex(0x4c4838);
       } else if (onMainRoad) {
         tmpCol.setHex(0x8e6746);
       } else if (onPath) {
@@ -446,52 +448,56 @@ export function createTerrainSystem(scene, mapData, options = {}) {
       } else if (slope > 0.56 || h > 50) {
         tmpCol.setHex(nVar > 0.5 ? 0x8b674f : 0x6e5b52);
       } else if (nearRiverBank || nearPoolBank) {
-        tmpCol.setHex(nVar > 0.48 ? 0x5c6d34 : 0x6e7538);
+        tmpCol.setHex(nVar > 0.48 ? 0x5c7232 : 0x6e7b36);
         grassDensity = 1.0;
         biomeMix = 0.18 + nVar * 0.28;
         flowerMask = smoothstep(0.55, 0.85, valueNoise(X * 0.06, Y * 0.06));
       } else if (dLake < LAKE.R + 14 || riv.dist < riv.halfW + 10) {
-        tmpCol.setHex(0x9a754d);
+        tmpCol.setHex(0x857848);
         grassDensity = 0.72;
         biomeMix = 0.65;
       } else if (h > 32) {
-        tmpCol.setHex(nVar > 0.5 ? 0xa37743 : 0x8a643b);
-        grassDensity = 1.0;
-        biomeMix = 0.78;
+        // Continuous grassy highland turf (no 3D grass blades here)
+        tmpCol.setHex(nVar > 0.5 ? 0x6b7c3c : 0x5b6c36);
+        grassDensity = 0.0;
+        biomeMix = 0.72;
       } else {
-        tmpCol.setHex(nVar > 0.5 ? 0x6b5638 : 0x534a31);
-        grassDensity = 0.62 + bio.denseForest * 0.16;
-        biomeMix = 0.48;
+        // Continuous grass ground color across the valley (3D grass blades removed here)
+        tmpCol.setHex(nVar > 0.5 ? 0x4f6d31 : 0x415b29);
+        grassDensity = 0.0;
+        biomeMix = 0.45;
       }
 
-      if (h >= WATER_LEVEL - 0.12) {
+      if (h >= WATER_LEVEL - 0.12 && !(slope > 0.56 || h > 50)) {
         const roadMask = onMainRoad || onPath ? 0.18 : 1;
-        const meadowMix = smoothstep(0.08, 0.92, bio.meadow) * 0.38 * roadMask;
-        const aspenMix = smoothstep(0.08, 0.92, bio.aspen) * 0.74 * roadMask;
-        const burnedMix = smoothstep(0.08, 0.92, bio.burned) * 0.78 * roadMask;
-        const highlandMix = smoothstep(0.05, 0.92, bio.highland) * 0.76 * roadMask;
-        const copperMix = smoothstep(0.05, 0.92, bio.copper) * 0.72 * roadMask;
-        const darkMix = smoothstep(0.04, 0.9, bio.darkForest) * 0.9 * roadMask;
+        const meadowMix = smoothstep(0.06, 0.88, bio.meadow) * 0.86 * roadMask;
+        const westMix = smoothstep(0.06, 0.88, bio.westernWoods) * 0.84 * roadMask;
+        const lakeMix = smoothstep(0.06, 0.88, bio.lakeRing) * 0.78 * roadMask;
+        const aspenMix = smoothstep(0.06, 0.88, bio.aspen) * 0.92 * roadMask;
+        const burnedMix = smoothstep(0.06, 0.88, bio.burned) * 0.90 * roadMask;
+        const highlandMix = smoothstep(0.05, 0.88, bio.highland) * 0.90 * roadMask;
+        const copperMix = smoothstep(0.05, 0.88, bio.copper) * 0.90 * roadMask;
+        const darkMix = smoothstep(0.04, 0.86, bio.darkForest) * 0.95 * roadMask;
 
         tmpCol.lerp(groundPalette.meadow, meadowMix);
+        tmpCol.lerp(groundPalette.westernWoods, westMix);
+        tmpCol.lerp(groundPalette.lakeRing, lakeMix);
         tmpCol.lerp(groundPalette.aspen, aspenMix);
         tmpCol.lerp(groundPalette.burned, burnedMix);
         tmpCol.lerp(groundPalette.highland, highlandMix);
         tmpCol.lerp(groundPalette.copper, copperMix);
         tmpCol.lerp(groundPalette.darkForest, darkMix);
 
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 1.0, meadowMix * 0.5);
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 0.94, aspenMix * 0.55);
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 0.8, burnedMix * 0.55);
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 1.0, highlandMix * 0.5);
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 0.62, copperMix * 0.45);
-        grassDensity = THREE.MathUtils.lerp(grassDensity, 0.38, darkMix);
+        // 3D grass tufts ONLY in Golden Meadows, Aspen Grove, Burned Fireweed & River/Lake banks
+        grassDensity = Math.max(grassDensity, meadowMix * 1.15, aspenMix * 1.05, burnedMix * 0.75);
+        grassDensity = Math.min(1.0, grassDensity);
+        if (onMainRoad || onPath) grassDensity *= 0.15;
 
-        biomeMix = THREE.MathUtils.lerp(biomeMix, 0.82, meadowMix);
+        biomeMix = THREE.MathUtils.lerp(biomeMix, 0.88, meadowMix);
         biomeMix = THREE.MathUtils.lerp(biomeMix, 0.16, aspenMix);
         biomeMix = THREE.MathUtils.lerp(biomeMix, 0.24, burnedMix);
         biomeMix = THREE.MathUtils.lerp(biomeMix, 0.12, highlandMix);
-        biomeMix = THREE.MathUtils.lerp(biomeMix, 0.7, copperMix);
+        biomeMix = THREE.MathUtils.lerp(biomeMix, 0.78, copperMix);
         biomeMix = THREE.MathUtils.lerp(biomeMix, 0.06, darkMix);
         flowerMask = Math.max(flowerMask, burnedMix * smoothstep(0.45, 0.8, valueNoise(X * 0.045, Y * 0.045)));
       }

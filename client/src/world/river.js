@@ -31,6 +31,7 @@ export function createRiverSystem(scene, terrain, skySystem, options = {}) {
   const waterMat = new THREE.ShaderMaterial({
     uniforms: waterUniforms,
     transparent: true,
+    side: THREE.DoubleSide,
     vertexShader: `
       uniform float uTime;
       varying vec3 vWorldPos;
@@ -72,6 +73,21 @@ export function createRiverSystem(scene, terrain, skySystem, options = {}) {
         float dist = length(toFrag);
         vec3 V = -toFrag / max(dist, 0.0001);
         vec3 L = normalize(uSunDir);
+
+        if (!gl_FrontFacing) {
+          // Underwater look-up: Snell's window refraction + rippled teal reflection
+          vec3 Ndown = normalize(vec3(-N.x, -1.0, -N.z));
+          float upAngle = clamp(dot(V, vec3(0.0, -1.0, 0.0)), 0.0, 1.0);
+          float snell = smoothstep(0.42, 0.85, upAngle);
+          vec3 skyThrough = mix(uSkyHorizon, uSunColor, 0.35 + 0.45 * pow(max(dot(-V, L), 0.0), 4.0));
+          vec3 uwRefl = mix(vec3(0.04, 0.25, 0.32), skyThrough, snell);
+          float uwFog = clamp(1.0 - exp(-dist * 0.055), 0.0, 0.96);
+          vec3 uwCol = mix(uwRefl, vec3(0.05, 0.26, 0.33), uwFog);
+          gl_FragColor = vec4(uwCol, 0.92);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
 
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
         vec3 R = reflect(-V, N);
@@ -204,11 +220,115 @@ export function createRiverSystem(scene, terrain, skySystem, options = {}) {
     return false;
   }
 
+  // Underwater Environment: Submerged Lakebed/Riverbed Rocks, Swaying Aquatic Reeds & Rising Bubbles
+  const uwRockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+  const uwRockMat = skySystem.applyFirewatchAtmosphere(
+    new THREE.MeshStandardMaterial({ color: 0x4b584d, flatShading: true, roughness: 0.92 })
+  );
+  const reedGeo = new THREE.ConeGeometry(0.14, 2.4, 4);
+  reedGeo.translate(0, 1.2, 0);
+  const reedMat = skySystem.applyFirewatchAtmosphere(
+    new THREE.MeshStandardMaterial({ color: 0x2a664c, flatShading: true, roughness: 0.85 }),
+    { windAmp: 0.42, windFreq: 1.9 }
+  );
+
+  const uwDummy = new THREE.Object3D();
+  const uwRocks = [];
+  const uwReeds = [];
+  const hashUW = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  // Scatter underwater rocks & reeds in Silent Lake & deepened River channel
+  for (let i = 0; i < 420; i++) {
+    let X, Y;
+    if (i < 220) {
+      const a = hashUW(i, 1) * Math.PI * 2;
+      const r = Math.sqrt(hashUW(i, 2)) * (LAKE.R - 12);
+      X = LAKE.X + Math.cos(a) * r;
+      Y = LAKE.Y + Math.sin(a) * r;
+    } else {
+      const seg = Math.floor(hashUW(i, 3) * (RIVER_PTS.length - 1));
+      const t = hashUW(i, 4);
+      const ax = RIVER_PTS[seg][0], ay = RIVER_PTS[seg][1];
+      const bx = RIVER_PTS[seg + 1][0], by = RIVER_PTS[seg + 1][1];
+      X = ax + (bx - ax) * t + (hashUW(i, 5) - 0.5) * 32;
+      Y = ay + (by - ay) * t + (hashUW(i, 6) - 0.5) * 32;
+    }
+    const h = getTerrainHeightMap(X, Y);
+    if (h > WATER_LEVEL - 1.1) continue;
+    const { x, z } = mapToWorld(X, Y);
+    if (i % 3 === 0) {
+      const sc = 0.65 + hashUW(i, 7) * 1.4;
+      uwDummy.position.set(x, h + sc * 0.2, z);
+      uwDummy.rotation.set(hashUW(i, 8), hashUW(i, 9) * 6.28, 0);
+      uwDummy.scale.set(sc * 1.2, sc * 0.7, sc);
+      uwDummy.updateMatrix();
+      uwRocks.push(uwDummy.matrix.clone());
+    } else {
+      const sc = 0.7 + hashUW(i, 10) * 0.9;
+      uwDummy.position.set(x, h - 0.1, z);
+      uwDummy.rotation.set(0, hashUW(i, 11) * 6.28, 0);
+      uwDummy.scale.set(sc, sc * (0.8 + hashUW(i, 12) * 0.7), sc);
+      uwDummy.updateMatrix();
+      uwReeds.push(uwDummy.matrix.clone());
+    }
+  }
+  if (uwRocks.length) {
+    const rInst = new THREE.InstancedMesh(uwRockGeo, uwRockMat, uwRocks.length);
+    uwRocks.forEach((m, i) => rInst.setMatrixAt(i, m));
+    rInst.instanceMatrix.needsUpdate = true;
+    scene.add(rInst);
+  }
+  if (uwReeds.length) {
+    const kInst = new THREE.InstancedMesh(reedGeo, reedMat, uwReeds.length);
+    uwReeds.forEach((m, i) => kInst.setMatrixAt(i, m));
+    kInst.instanceMatrix.needsUpdate = true;
+    scene.add(kInst);
+  }
+
+  // Rising underwater air bubbles & silt particles
+  const bubbleCount = 180;
+  const bubblePos = new Float32Array(bubbleCount * 3);
+  for (let i = 0; i < bubbleCount; i++) {
+    bubblePos[i * 3] = (hashUW(i, 21) - 0.5) * 26;
+    bubblePos[i * 3 + 1] = hashUW(i, 22) * 7.0;
+    bubblePos[i * 3 + 2] = (hashUW(i, 23) - 0.5) * 26;
+  }
+  const bubbleGeo = new THREE.BufferGeometry();
+  bubbleGeo.setAttribute('position', new THREE.BufferAttribute(bubblePos, 3));
+  const bubbleMat = new THREE.PointsMaterial({
+    color: 0xaef6ff,
+    size: 0.18,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false
+  });
+  const bubblePoints = new THREE.Points(bubbleGeo, bubbleMat);
+  bubblePoints.frustumCulled = false;
+  bubblePoints.visible = false;
+  scene.add(bubblePoints);
+
+  function updateUnderwater(dt, camPos) {
+    const submerged = camPos.y < WATER_LEVEL && isWaterAtWorld(camPos.x, camPos.z);
+    bubblePoints.visible = submerged;
+    if (!submerged) return false;
+    bubblePoints.position.set(camPos.x, WATER_LEVEL - 7.0, camPos.z);
+    const attr = bubbleGeo.attributes.position;
+    for (let i = 0; i < bubbleCount; i++) {
+      let y = attr.getY(i) + dt * (1.1 + (i % 4) * 0.35);
+      if (y > 6.8) y = 0.0;
+      attr.setY(i, y);
+    }
+    attr.needsUpdate = true;
+    return true;
+  }
+
   return {
     waterUniforms,
     waterMesh,
     waterfallCurtain,
     waterfallFoam,
+    WATER_LEVEL,
+    updateUnderwater,
     isWaterAtWorld
   };
 }

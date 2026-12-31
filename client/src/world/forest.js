@@ -551,8 +551,10 @@ export function createGrassSystem(scene, terrain, skySystem, mapData, options = 
     uFogDensity:  atmoUniforms.uFogDensity,
     uHeightFogY:  atmoUniforms.uHeightFogY,
     uHeightFogStr:atmoUniforms.uHeightFogStr,
-    uSunColor:    { value: new THREE.Color(MOODS[0].dirColor) },
-    uHemiGround:  { value: new THREE.Color(MOODS[0].hemiGround) }
+    uSunColor:     { value: new THREE.Color(MOODS[0].dirColor) },
+    uHemiGround:   { value: new THREE.Color(MOODS[0].hemiGround) },
+    uMoodGrassTint:{ value: new THREE.Color(MOODS[0].grassTint) },
+    uUnderwater:   atmoUniforms.uUnderwater
   };
 
   const grassMat = new THREE.ShaderMaterial({
@@ -643,6 +645,8 @@ export function createGrassSystem(scene, terrain, skySystem, mapData, options = 
       uniform float uHeightFogStr;
       uniform vec3 uSunColor;
       uniform vec3 uHemiGround;
+      uniform vec3 uMoodGrassTint;
+      uniform float uUnderwater;
 
       varying float vTip;
       varying float vBiome;
@@ -665,6 +669,7 @@ export function createGrassSystem(scene, terrain, skySystem, mapData, options = 
 
         vec3 col = mix(rootCol, tipCol, smoothstep(0.0, 0.92, vTip));
         col *= (0.85 + vRand * 0.30);
+        col *= mix(vec3(1.0), uMoodGrassTint, 0.48);
 
         vec3 toFrag = vWorldPos - cameraPosition;
         float dist = length(toFrag);
@@ -681,6 +686,12 @@ export function createGrassSystem(scene, terrain, skySystem, mapData, options = 
 
         vec3 fogCol = mix(uAtmoMid, uAtmoHorizon, clamp(dist * 0.00135, 0.0, 1.0));
         fogCol = mix(fogCol, uAtmoSun, pow(sunDot, 3.5) * 0.62);
+        if (uUnderwater > 0.01) {
+          float uwFog = 1.0 - exp(-dist * 0.058);
+          vec3 uwCol = vec3(0.05, 0.28, 0.34);
+          fogCol = mix(fogCol, uwCol, uUnderwater);
+          fogAmt = mix(fogAmt, clamp(uwFog, 0.0, 0.97), uUnderwater);
+        }
 
         vec2 mapPos = vec2(vWorldPos.x + ${(MAP_W * 0.5).toFixed(1)}, ${(MAP_H * 0.5).toFixed(1)} - vWorldPos.z);
         float darkDist = length((mapPos - vec2(${DARK_FOREST.X.toFixed(1)}, ${DARK_FOREST.Y.toFixed(1)})) / vec2(${DARK_FOREST.RX.toFixed(1)}, ${DARK_FOREST.RY.toFixed(1)}));

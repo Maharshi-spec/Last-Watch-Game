@@ -13,7 +13,7 @@ export const MOODS = [
     rayColor: 0xFFE28A, rayOpacity: 0.16,
     waterDeep: 0x5C3B28, waterShallow: 0xB87A42,
     lakeReflection: 0xFF7428, lakeReflectionStrength: 0.78,
-    moteColor: 0xFFE699, exposure: 1.05
+    moteColor: 0xFFE699, grassTint: 0xFFE09E, exposure: 1.05
   },
   {
     name: 'Alpine Day',
@@ -26,7 +26,7 @@ export const MOODS = [
     fogDensity: 0.00145, heightFogY: 10.0, heightFogStr: 0.30,
     rayColor: 0xFFF6D4, rayOpacity: 0.08,
     waterDeep: 0x236880, waterShallow: 0x5DB3B8,
-    moteColor: 0xFFFBE0, exposure: 1.02
+    moteColor: 0xFFFBE0, grassTint: 0xBCEEB4, exposure: 1.02
   },
   {
     name: 'Fiery Dusk',
@@ -39,7 +39,7 @@ export const MOODS = [
     fogDensity: 0.0021, heightFogY: 14.0, heightFogStr: 0.50,
     rayColor: 0xFFB85C, rayOpacity: 0.22,
     waterDeep: 0x4D1E18, waterShallow: 0xD46A28,
-    moteColor: 0xFFBC6B, exposure: 1.08
+    moteColor: 0xFFBC6B, grassTint: 0xFFAF6B, exposure: 1.08
   },
   {
     name: 'Cool Morning',
@@ -52,7 +52,7 @@ export const MOODS = [
     fogDensity: 0.0018, heightFogY: 16.0, heightFogStr: 0.45,
     rayColor: 0xEBF5C8, rayOpacity: 0.14,
     waterDeep: 0x224F5E, waterShallow: 0x5B9E96,
-    moteColor: 0xF0F5C6, exposure: 1.04
+    moteColor: 0xF0F5C6, grassTint: 0xCCEBC4, exposure: 1.04
   },
   {
     name: 'Twilight Mist',
@@ -65,7 +65,7 @@ export const MOODS = [
     fogDensity: 0.0023, heightFogY: 22.0, heightFogStr: 0.72,
     rayColor: 0x8EF7E8, rayOpacity: 0.19,
     waterDeep: 0x142A47, waterShallow: 0x45B5B8,
-    moteColor: 0x99FFF0, exposure: 1.06
+    moteColor: 0x99FFF0, grassTint: 0x76D6CB, exposure: 1.06
   },
   {
     name: 'Crimson Twilight',
@@ -79,7 +79,7 @@ export const MOODS = [
     rayColor: 0xF49BA0, rayOpacity: 0.11,
     waterDeep: 0x102B32, waterShallow: 0x355D56,
     lakeReflection: 0xFF5729, lakeReflectionStrength: 0.94,
-    moteColor: 0xFFD2B4, exposure: 1.0
+    moteColor: 0xFFD2B4, grassTint: 0xE89578, exposure: 1.0
   }
 ];
 
@@ -105,6 +105,8 @@ export function createSkySystem(scene, options = {}) {
     uFogDensity:  { value: MOODS[0].fogDensity },
     uHeightFogY:  { value: MOODS[0].heightFogY },
     uHeightFogStr:{ value: MOODS[0].heightFogStr },
+    uGrassTint:   { value: new THREE.Color(MOODS[0].grassTint) },
+    uUnderwater:  { value: 0.0 },
     uTime:        { value: 0.0 }
   };
 
@@ -152,6 +154,8 @@ export function createSkySystem(scene, options = {}) {
           uniform float uFogDensity;
           uniform float uHeightFogY;
           uniform float uHeightFogStr;
+          uniform vec3 uGrassTint;
+          uniform float uUnderwater;
           varying vec3 vAtmoWorldPos;
         `)
         .replace('#include <tonemapping_fragment>', `
@@ -161,6 +165,9 @@ export function createSkySystem(scene, options = {}) {
             vec3 vDir = toFrag / max(dist, 0.0001);
             float sunAmt = max(dot(vDir, normalize(uAtmoSunDir)), 0.0);
 
+            // Harmonize ground/foliage color with active biome mood tint
+            gl_FragColor.rgb *= mix(vec3(1.0), uGrassTint, 0.28);
+
             float distFog = 1.0 - exp(-pow(dist * uFogDensity, 1.38));
             float hFactor = exp(-max(0.0, vAtmoWorldPos.y - uHeightFogY) * 0.045);
             float hFog = (1.0 - exp(-dist * uFogDensity * 2.4)) * hFactor * uHeightFogStr;
@@ -168,6 +175,15 @@ export function createSkySystem(scene, options = {}) {
 
             vec3 fogCol = mix(uAtmoMid, uAtmoHorizon, clamp(dist * 0.00135, 0.0, 1.0));
             fogCol = mix(fogCol, uAtmoSun, pow(sunAmt, 3.5) * 0.62);
+
+            // Dense teal-blue underwater fog & light attenuation when submerged
+            if (uUnderwater > 0.01) {
+              float uwFog = 1.0 - exp(-dist * 0.058);
+              vec3 uwCol = mix(vec3(0.04, 0.20, 0.27), vec3(0.09, 0.42, 0.48), clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0));
+              fogCol = mix(fogCol, uwCol, uUnderwater);
+              fogAmt = mix(fogAmt, clamp(uwFog, 0.0, 0.97), uUnderwater);
+            }
+
             gl_FragColor.rgb = mix(gl_FragColor.rgb, fogCol, fogAmt);
             vec2 mapPos = vec2(vAtmoWorldPos.x + ${(mapW * 0.5).toFixed(1)}, ${(mapH * 0.5).toFixed(1)} - vAtmoWorldPos.z);
             float darkDist = length((mapPos - vec2(${darkForest.X.toFixed(1)}, ${darkForest.Y.toFixed(1)})) / vec2(${darkForest.RX.toFixed(1)}, ${darkForest.RY.toFixed(1)}));
@@ -381,6 +397,8 @@ export function createSkySystem(scene, options = {}) {
   scene.add(motePoints);
 
   const _sunDirVec = new THREE.Vector3();
+  const _targetSunDir = new THREE.Vector3();
+  const _cTmp = new THREE.Color();
   let currentMood = 0;
 
   function applyMood(idx, hooks = {}) {
@@ -401,6 +419,7 @@ export function createSkySystem(scene, options = {}) {
     atmoUniforms.uAtmoMid.value.setHex(m.atmoMid);
     atmoUniforms.uAtmoHorizon.value.setHex(m.atmoHorizon);
     atmoUniforms.uAtmoSun.value.setHex(m.atmoSun);
+    atmoUniforms.uGrassTint.value.setHex(m.grassTint);
     atmoUniforms.uFogDensity.value = m.fogDensity;
     atmoUniforms.uHeightFogY.value = m.heightFogY;
     atmoUniforms.uHeightFogStr.value = m.heightFogStr;
@@ -418,6 +437,9 @@ export function createSkySystem(scene, options = {}) {
     if (hooks.grassUniforms) {
       hooks.grassUniforms.uSunColor.value.setHex(m.dirColor);
       hooks.grassUniforms.uHemiGround.value.setHex(m.hemiGround);
+      if (hooks.grassUniforms.uMoodGrassTint) {
+        hooks.grassUniforms.uMoodGrassTint.value.setHex(m.grassTint);
+      }
     }
     if (hooks.waterUniforms) {
       hooks.waterUniforms.uDeepColor.value.setHex(m.waterDeep);
@@ -429,6 +451,66 @@ export function createSkySystem(scene, options = {}) {
       hooks.renderer.toneMappingExposure = m.exposure;
     }
     return currentMood;
+  }
+
+  /**
+   * Smoothly blends all sky, lighting, fog, water, and grass colors toward targetIdx.
+   */
+  function blendToMood(targetIdx, dt, hooks = {}) {
+    currentMood = ((targetIdx % MOODS.length) + MOODS.length) % MOODS.length;
+    const m = MOODS[currentMood];
+    const k = Math.min(1, dt * 1.45);
+
+    skyUniforms.uTopColor.value.lerp(_cTmp.setHex(m.skyTop), k);
+    skyUniforms.uMidColor.value.lerp(_cTmp.setHex(m.skyMid), k);
+    skyUniforms.uHorizonColor.value.lerp(_cTmp.setHex(m.horizon), k);
+    skyUniforms.uCloudLight.value.lerp(_cTmp.setHex(m.cloudLight), k);
+    skyUniforms.uCloudShadow.value.lerp(_cTmp.setHex(m.cloudShadow), k);
+    skyUniforms.uSunColor.value.lerp(_cTmp.setHex(m.sunColor), k);
+
+    _targetSunDir.set(m.sunDir[0], m.sunDir[1], m.sunDir[2]).normalize();
+    skyUniforms.uSunDir.value.lerp(_targetSunDir, k).normalize();
+    atmoUniforms.uAtmoSunDir.value.copy(skyUniforms.uSunDir.value);
+
+    atmoUniforms.uAtmoMid.value.lerp(_cTmp.setHex(m.atmoMid), k);
+    atmoUniforms.uAtmoHorizon.value.lerp(_cTmp.setHex(m.atmoHorizon), k);
+    atmoUniforms.uAtmoSun.value.lerp(_cTmp.setHex(m.atmoSun), k);
+    atmoUniforms.uGrassTint.value.lerp(_cTmp.setHex(m.grassTint), k);
+    atmoUniforms.uFogDensity.value += (m.fogDensity - atmoUniforms.uFogDensity.value) * k;
+    atmoUniforms.uHeightFogY.value += (m.heightFogY - atmoUniforms.uHeightFogY.value) * k;
+    atmoUniforms.uHeightFogStr.value += (m.heightFogStr - atmoUniforms.uHeightFogStr.value) * k;
+
+    dirLight.color.lerp(_cTmp.setHex(m.dirColor), k);
+    dirLight.intensity += (m.dirInt - dirLight.intensity) * k;
+    hemiLight.color.lerp(_cTmp.setHex(m.hemiSky), k);
+    hemiLight.groundColor.lerp(_cTmp.setHex(m.hemiGround), k);
+    hemiLight.intensity += (m.hemiInt - hemiLight.intensity) * k;
+
+    rayUniforms.uColor.value.lerp(_cTmp.setHex(m.rayColor), k);
+    rayUniforms.uOpacity.value += (m.rayOpacity - rayUniforms.uOpacity.value) * k;
+    moteMat.color.lerp(_cTmp.setHex(m.moteColor), k);
+
+    if (hooks.grassUniforms) {
+      hooks.grassUniforms.uSunColor.value.copy(dirLight.color);
+      hooks.grassUniforms.uHemiGround.value.copy(hemiLight.groundColor);
+      if (hooks.grassUniforms.uMoodGrassTint) {
+        hooks.grassUniforms.uMoodGrassTint.value.copy(atmoUniforms.uGrassTint.value);
+      }
+    }
+    if (hooks.waterUniforms) {
+      hooks.waterUniforms.uDeepColor.value.lerp(_cTmp.setHex(m.waterDeep), k);
+      hooks.waterUniforms.uShallowColor.value.lerp(_cTmp.setHex(m.waterShallow), k);
+      hooks.waterUniforms.uLakeReflection.value.lerp(_cTmp.setHex(m.lakeReflection || 0x000000), k);
+      hooks.waterUniforms.uLakeReflectionStrength.value += ((m.lakeReflectionStrength || 0) - hooks.waterUniforms.uLakeReflectionStrength.value) * k;
+    }
+    if (hooks.renderer) {
+      hooks.renderer.toneMappingExposure += (m.exposure - hooks.renderer.toneMappingExposure) * k;
+    }
+    return currentMood;
+  }
+
+  function setUnderwater(val) {
+    atmoUniforms.uUnderwater.value = val;
   }
 
   function update(elapsed, focusPos) {
@@ -459,6 +541,8 @@ export function createSkySystem(scene, options = {}) {
     motePoints,
     buildGodRays,
     applyMood,
+    blendToMood,
+    setUnderwater,
     update,
     getCurrentMood: () => currentMood
   };

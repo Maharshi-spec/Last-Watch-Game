@@ -167,6 +167,56 @@
     .journal-body p { margin-bottom: 10px; }
     .journal-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(78,51,34,0.2); }
     .journal-close { font: inherit; font-size: 12px; font-weight: 700; padding: 6px 15px; border-radius: 8px; border: none; background: #4e3322; color: #f4ebd8; cursor: pointer; }
+
+    #underwater-overlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15; opacity: 0;
+      transition: opacity 0.25s ease;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(28, 128, 146, 0.16) 25%, rgba(8, 54, 68, 0.58) 100%);
+      box-shadow: inset 0 0 90px rgba(6, 44, 58, 0.72);
+    }
+    #underwater-overlay.active { opacity: 1; }
+
+    .lobby-panel {
+      margin-top: 14px; width: min(760px, 94vw);
+      background: rgba(18, 14, 14, 0.84); border: 1px solid rgba(255, 214, 130, 0.28);
+      backdrop-filter: blur(12px); border-radius: 14px; padding: 14px 16px;
+      display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px;
+      box-shadow: 0 20px 55px rgba(0,0,0,0.65);
+    }
+    @media (max-width: 720px) { .lobby-panel { grid-template-columns: 1fr; } }
+    .lobby-col { display: flex; flex-direction: column; gap: 9px; }
+    .lobby-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #FFD27A; }
+    .lobby-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .lobby-input {
+      flex: 1; min-width: 110px; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.38);
+      color: #FFF5DC; font: inherit; font-size: 12px; outline: none;
+    }
+    .lobby-btn {
+      padding: 7px 11px; border-radius: 8px; border: 1px solid rgba(255,214,130,0.38);
+      background: rgba(242,148,76,0.22); color: #FFF5DC; font: inherit; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .lobby-btn:hover { background: rgba(242,148,76,0.45); }
+    .lobby-btn.active { background: #F2944C; color: #19100c; border-color: #FFE3A3; }
+    .role-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .lan-list {
+      max-height: 92px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+      background: rgba(0,0,0,0.26); border-radius: 8px; padding: 6px; border: 1px solid rgba(255,255,255,0.08);
+      font-size: 11px; color: rgba(255,244,224,0.84);
+    }
+    .lan-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: rgba(255,255,255,0.05); }
+    #lobby-spawn-canvas { width: 100%; height: 168px; border-radius: 8px; border: 1px solid rgba(255,214,130,0.25); cursor: crosshair; display: block; }
+
+    .combat-pill {
+      pointer-events: auto; display: flex; align-items: center; gap: 10px;
+      background: rgba(18, 14, 14, 0.68); border: 1px solid rgba(255, 240, 210, 0.18);
+      backdrop-filter: blur(8px); border-radius: 12px; padding: 7px 12px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #FFF2D2;
+    }
+    .combat-pill strong { color: #FFD27A; }
+    .dev-btn { background: rgba(214, 69, 65, 0.82) !important; color: #fff !important; border-color: rgba(255, 195, 175, 0.5) !important; }
   </style>
 </head>
 <body>
@@ -175,7 +225,46 @@
   <div id="intro-overlay">
     <div class="intro-kicker">Last Watch Wilderness</div>
     <h1 class="intro-title">Valley of the Forgotten</h1>
-    <p class="intro-sub">10 Watchposts &bull; 22 Valley Landmarks &bull; 35,200 Chunked Regional Trees &bull; Adaptive GPU/RAM Rendering</p>
+    <p class="intro-sub">Co-op Survival &bull; Skitters, Embers &amp; Ash King &bull; Forest Fires &bull; Warden Carbine</p>
+
+    <div class="lobby-panel">
+      <div class="lobby-col">
+        <div class="lobby-lbl">1. Warden Profile &amp; Callsign</div>
+        <div class="lobby-row">
+          <input id="player-name" class="lobby-input" value="Warden" maxlength="16" placeholder="Your name" />
+          <span id="room-code-badge" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:#FFD27A;font-weight:700;">SOLO</span>
+        </div>
+        <div id="role-row" class="lobby-row"></div>
+
+        <div class="lobby-lbl" style="margin-top:2px;">2. World Code / Same-WiFi Multiplayer</div>
+        <div class="lobby-row">
+          <button id="btn-create-room" class="lobby-btn">Create World</button>
+          <input id="join-code-input" class="lobby-input" placeholder="Code (e.g. LW-4A2B)" style="max-width:135px;text-transform:uppercase;" />
+          <button id="btn-join-room" class="lobby-btn">Join Code</button>
+        </div>
+        <div class="lobby-row" style="justify-content:space-between;">
+          <span style="font-size:10.5px;color:rgba(255,244,224,0.72);">Same-WiFi Players Available:</span>
+          <button id="btn-refresh-lan" class="lobby-btn" style="padding:3px 8px;font-size:10px;">Refresh</button>
+        </div>
+        <div id="lan-list" class="lan-list">Scanning local WiFi...</div>
+      </div>
+
+      <div class="lobby-col">
+        <div class="lobby-row" style="justify-content:space-between;">
+          <span class="lobby-lbl">3. Spawn Point</span>
+          <div class="lobby-row">
+            <button id="btn-spawn-group" class="lobby-btn active" style="padding:4px 8px;font-size:10.5px;">As Group</button>
+            <button id="btn-spawn-indiv" class="lobby-btn" style="padding:4px 8px;font-size:10.5px;">Individual</button>
+          </div>
+        </div>
+        <div class="lobby-row">
+          <select id="spawn-preset" class="lobby-input" style="font-size:11.5px;"></select>
+        </div>
+        <canvas id="lobby-spawn-canvas" width="380" height="220"></canvas>
+        <div id="spawn-coords-lbl" style="font-family:'JetBrains Mono',monospace;font-size:10.5px;color:rgba(255,244,224,0.78);">Spawn: Pine Overlook Trail (642m, 405m)</div>
+      </div>
+    </div>
+
     <button id="enter-btn" class="enter-btn">Enter the Valley</button>
   </div>
 
@@ -186,8 +275,17 @@
         <div id="loc-meta" class="loc-meta">X: 642m Y: 405m &bull; Alt: 28m &bull; 60 FPS</div>
       </div>
 
+      <div id="combat-pill" class="combat-pill">
+        <span>HP <strong id="hud-hp">100</strong></span>
+        <span>Carbine <strong id="hud-ammo">8 / 40</strong></span>
+        <span>Flares <strong id="hud-flares">2</strong></span>
+        <span>Danger <strong id="hud-danger">0%</strong></span>
+        <span>World <strong id="hud-code">SOLO</strong></span>
+      </div>
+
       <div id="mood-bar" class="mood-bar">
-        <button class="pill-btn active" data-mood="0">1 Sunset</button>
+        <button id="btn-auto-mood" class="pill-btn active">Auto Biome</button>
+        <button class="pill-btn" data-mood="0">1 Sunset</button>
         <button class="pill-btn" data-mood="1">2 Alpine Day</button>
         <button class="pill-btn" data-mood="2">3 Fiery Dusk</button>
         <button class="pill-btn" data-mood="3">4 Morning</button>
@@ -197,11 +295,14 @@
     </div>
 
     <div class="hint-box">
-      <kbd>WASD</kbd> Move &bull; <kbd>Shift</kbd> Sprint &bull; <kbd>Space</kbd> Jump &bull; <kbd>E</kbd> Climb &bull; <kbd>C</kbd> Sit<br>
-      <kbd>Drag / Click</kbd> Look &bull; <kbd>F</kbd> Fly &bull; <kbd>M</kbd> Map &bull; <kbd>1-6</kbd> Mood &bull; <kbd>H</kbd> Hide UI
+      <kbd>WASD</kbd> Move &bull; <kbd>Shift</kbd> Sprint &bull; <kbd>Space</kbd> Jump/Swim &bull; <kbd>E</kbd> Interact &bull; <kbd>T</kbd> Spawn 3 Monsters<br>
+      <kbd>Click</kbd> Fire Carbine &bull; <kbd>R</kbd> Reload &bull; <kbd>B / R-Click</kbd> Water Spray &bull; <kbd>Q</kbd> Flare &bull; <kbd>M</kbd> Map
     </div>
 
     <div class="scenic-bar">
+      <button id="btn-spawn-monsters" class="pill-btn dev-btn">Spawn 3 Monsters (T)</button>
+      <button id="btn-spawn-fire" class="pill-btn">Ignite Fire (Y)</button>
+      <div class="scenic-divider"></div>
       <button class="pill-btn" data-spot="overlook">Pine Overlook</button>
       <button class="pill-btn" data-spot="waterfall">Waterfall</button>
       <button class="pill-btn" data-spot="darkforest">Dark Forest</button>
@@ -256,11 +357,18 @@
     </div>
   </div>
 
+  <div id="underwater-overlay"></div>
   <div id="toast"></div>
 
   <script type="module">
     import * as THREE from 'three';
     import { createAdaptiveRenderer, createAdaptivePixelController, createViewCuller } from '../../src/systems/camera.js';
+    import { createGameConnection } from '../../src/net/connection.js';
+    import { createMonsterManager } from '../../src/entities/monster.js';
+    import { createRemotePlayerManager, WARDEN_ROLES } from '../../src/entities/player.js';
+    import { createEffectsSystem } from '../../src/systems/effects.js';
+    import { createCarbine } from '../weapons/carbine/carbine.model.js';
+    import { createCarbineAnimator } from '../weapons/carbine/carbine.anim.js';
     import { createValleyWorld } from './map.model.js';
     import { createValleyController } from './map.anim.js';
 
@@ -275,6 +383,7 @@
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.25, 3600);
+    scene.add(camera);
     const culler = createViewCuller(1);
     const pixelController = createAdaptivePixelController(renderer, profile);
 
@@ -305,9 +414,94 @@
     document.getElementById('journal-close').addEventListener('click', () => journalModal.classList.remove('open'));
 
     const world = await createValleyWorld(scene, { graphicsProfile: profile });
+    const monsterManager = createMonsterManager(scene, world.terrain);
+    const effectsSystem = createEffectsSystem(scene, world.terrain);
+    const remotePlayers = createRemotePlayerManager(scene, world.terrain);
+
+    const carbine = createCarbine();
+    const carbineAnim = createCarbineAnimator(carbine, {
+      effectsParent: scene,
+      onToast: showToast,
+      onHudUpdate: st => {
+        document.getElementById('hud-ammo').textContent = st.isReloading ? 'RELOAD...' : `${st.mag} / ${st.spare}`;
+      }
+    });
+
+    let selectedRole = WARDEN_ROLES[0];
+    let selectedSpawn = { X: 642, Y: 405, label: 'Pine Overlook Trail' };
+    let spawnMode = 'group';
+    let localHp = 100;
+
+    const connection = createGameConnection(world.mapData, {
+      onConnectionChange: ok => {
+        if (ok) connection.refreshLanRooms();
+      },
+      onLanList: data => renderLanList(data),
+      onRoomJoined: msg => {
+        document.getElementById('room-code-badge').textContent = msg.code;
+        document.getElementById('hud-code').textContent = msg.code;
+        showToast(`Joined World ${msg.code}`);
+      },
+      onRoomUpdate: msg => {
+        if (msg.spawnMode) {
+          spawnMode = msg.spawnMode;
+          document.getElementById('btn-spawn-group').classList.toggle('active', spawnMode === 'group');
+          document.getElementById('btn-spawn-indiv').classList.toggle('active', spawnMode === 'individual');
+        }
+        if (msg.groupSpawn && spawnMode === 'group') {
+          selectedSpawn = msg.groupSpawn;
+          drawLobbySpawnMap();
+        }
+      },
+      onError: err => showToast(err),
+      onMatchStarted: msg => {
+        const sp = (msg.spawnMode === 'group' && msg.groupSpawn) ? msg.groupSpawn : selectedSpawn;
+        controller.jumpToMapCoords(sp.X, sp.Y, 0, -0.02, Boolean(sp.onTower), `Deployed: ${sp.label || 'Valley'}`);
+        controller.entered = true;
+        document.getElementById('intro-overlay').classList.add('hidden');
+        document.getElementById('hud').classList.add('visible');
+        renderer.domElement.requestPointerLock?.();
+      },
+      onWorldEvent: handleWorldEvent,
+      onWorldState: snap => {
+        monsterManager.syncSnapshot(snap.monsters || []);
+        effectsSystem.syncFires(snap.fires || []);
+        remotePlayers.syncPlayers(snap.players || [], connection.playerId);
+        document.getElementById('hud-danger').textContent = `${Math.round(snap.cityDanger || 0)}%`;
+        const me = (snap.players || []).find(p => p.id === connection.playerId);
+        if (me) {
+          localHp = me.hp;
+          document.getElementById('hud-hp').textContent = Math.round(localHp);
+        }
+        for (const ev of (snap.events || [])) handleWorldEvent(ev);
+      }
+    });
+
+    function handleWorldEvent(ev) {
+      if (ev.type === 'toast') showToast(ev.text);
+      else if (ev.type === 'monster_hit') {
+        if (ev.immune) showToast('Ash King is immune until finale! Use a Flare (Q) to drive it back!');
+        else if (ev.killed) showToast(`${ev.type.replace('_', ' ').toUpperCase()} eliminated!`);
+      } else if (ev.type === 'player_hit' && ev.playerId === connection.playerId) {
+        localHp = ev.hp;
+        document.getElementById('hud-hp').textContent = Math.round(localHp);
+        showToast(`Hit by ${ev.by}! HP: ${Math.round(localHp)}`);
+      } else if (ev.type === 'flare_fx') {
+        const w = world.mapToWorld(ev.X, ev.Y);
+        effectsSystem.spawnFlareBurst(new THREE.Vector3(w.x, ev.y || 14, w.z));
+      }
+    }
+
     const controller = createValleyController(world, camera, {
       culler,
       pixelController,
+      renderer,
+      connection,
+      monsterManager,
+      effectsSystem,
+      remotePlayers,
+      carbine,
+      carbineAnim,
       maxRenderDist: profile.maxRenderDist,
       onToast: showToast,
       onOpenJournal: () => {
@@ -318,17 +512,29 @@
       onCycleTime: () => setMood(world.skySystem.getCurrentMood() + 1)
     });
 
-    function setMood(idx) {
+    function syncMoodUI(activeMoodIdx) {
+      document.getElementById('btn-auto-mood').classList.toggle('active', controller.autoBiomeMood);
+      document.querySelectorAll('#mood-bar .pill-btn[data-mood]').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.mood) === activeMoodIdx);
+      });
+    }
+
+    function setMood(idx, manual = true) {
+      if (manual) controller.setAutoBiomeMood(false);
       const m = world.skySystem.applyMood(idx, {
         grassUniforms: world.grass.grassUniforms,
         waterUniforms: world.river.waterUniforms,
         renderer
       });
-      document.querySelectorAll('#mood-bar .pill-btn').forEach((b, i) => {
-        b.classList.toggle('active', i === m);
-      });
+      syncMoodUI(m);
     }
-    setMood(0);
+    setMood(0, false);
+
+    document.getElementById('btn-auto-mood').addEventListener('click', () => {
+      controller.setAutoBiomeMood(true);
+      syncMoodUI(world.skySystem.getCurrentMood());
+      showToast('Biome Themes: AUTO');
+    });
 
     // 2D Topographic Valley Map
     const mapModal = document.getElementById('map-modal');
@@ -438,17 +644,159 @@
       }
     }
 
-    // UI Events
-    document.getElementById('enter-btn').addEventListener('click', () => {
-      controller.entered = true;
-      document.getElementById('intro-overlay').classList.add('hidden');
-      document.getElementById('hud').classList.add('visible');
-      renderer.domElement.requestPointerLock?.();
-      showToast(`${profile.mode.toUpperCase()} mode (${profile.rendererName}) • ${world.forest.totalTrees.toLocaleString()} trees chunked`);
+    // Lobby & Spawn Picker UI
+    const roleRow = document.getElementById('role-row');
+    WARDEN_ROLES.forEach((r, idx) => {
+      const b = document.createElement('button');
+      b.className = 'lobby-btn' + (idx === 0 ? ' active' : '');
+      b.style.padding = '4px 8px';
+      b.style.fontSize = '10.5px';
+      b.innerHTML = `<span class="role-dot" style="background:${r.color}"></span>${r.id}`;
+      b.onclick = () => {
+        selectedRole = r;
+        carbine.setStripeColor(r.hex);
+        roleRow.querySelectorAll('button').forEach((x, j) => x.classList.toggle('active', j === idx));
+      };
+      roleRow.appendChild(b);
     });
 
-    document.querySelectorAll('#mood-bar .pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => setMood(Number(btn.dataset.mood)));
+    const spawnPresetEl = document.getElementById('spawn-preset');
+    const spawnOptions = [
+      { label: 'Pine Overlook Trail', X: 642, Y: 405, onTower: false },
+      ...world.mapData.watchposts.map(w => ({ label: w.name, X: w.X, Y: w.Y, onTower: true })),
+      { label: 'Warden Cabin', X: 328.5, Y: 388, onTower: false },
+      { label: 'South Reach Station', X: 1785, Y: 193.2, onTower: false },
+      { label: 'Ruined Village', X: 450, Y: 600, onTower: false }
+    ];
+    spawnOptions.forEach((sp, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = sp.label;
+      spawnPresetEl.appendChild(opt);
+    });
+    spawnPresetEl.addEventListener('change', () => {
+      selectedSpawn = { ...spawnOptions[Number(spawnPresetEl.value)] };
+      connection.setSpawn(spawnMode, selectedSpawn);
+      drawLobbySpawnMap();
+    });
+
+    const lobbyCanvas = document.getElementById('lobby-spawn-canvas');
+    function drawLobbySpawnMap() {
+      const ctx = lobbyCanvas.getContext('2d');
+      const W = lobbyCanvas.width, H = lobbyCanvas.height;
+      ctx.fillStyle = '#243025';
+      ctx.fillRect(0, 0, W, H);
+      const sx = X => (X / world.terrain.MAP_W) * W;
+      const sy = Y => ((world.terrain.MAP_H - Y) / world.terrain.MAP_H) * H;
+
+      ctx.strokeStyle = '#6fb8cc'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      world.mapData.hydrology.riverCtrl.forEach(([X, Y], i) => i === 0 ? ctx.moveTo(sx(X), sy(Y)) : ctx.lineTo(sx(X), sy(Y)));
+      ctx.stroke();
+
+      ctx.fillStyle = '#4f9bb0';
+      ctx.beginPath();
+      ctx.arc(sx(world.mapData.hydrology.lake.X), sy(world.mapData.hydrology.lake.Y), 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#d9534f';
+      world.mapData.watchposts.forEach(w => {
+        ctx.beginPath(); ctx.arc(sx(w.X), sy(w.Y), 4, 0, Math.PI * 2); ctx.fill();
+      });
+
+      ctx.fillStyle = '#FFD27A';
+      ctx.strokeStyle = '#181210'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx(selectedSpawn.X), sy(selectedSpawn.Y), 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      document.getElementById('spawn-coords-lbl').textContent =
+        `Spawn: ${selectedSpawn.label || 'Custom'} (${Math.round(selectedSpawn.X)}m, ${Math.round(selectedSpawn.Y)}m) · ${spawnMode.toUpperCase()}`;
+    }
+    drawLobbySpawnMap();
+
+    lobbyCanvas.addEventListener('click', e => {
+      const r = lobbyCanvas.getBoundingClientRect();
+      const X = Math.max(100, Math.min(2400, ((e.clientX - r.left) / r.width) * world.terrain.MAP_W));
+      const Y = Math.max(100, Math.min(1900, world.terrain.MAP_H - ((e.clientY - r.top) / r.height) * world.terrain.MAP_H));
+      selectedSpawn = { X, Y, label: 'Custom Map Point', onTower: false };
+      connection.setSpawn(spawnMode, selectedSpawn);
+      drawLobbySpawnMap();
+    });
+
+    function getProfile() {
+      return {
+        name: document.getElementById('player-name').value.trim() || 'Warden',
+        role: selectedRole.id,
+        color: selectedRole.color,
+        spawn: selectedSpawn
+      };
+    }
+
+    function renderLanList(data) {
+      const box = document.getElementById('lan-list');
+      const rooms = data?.rooms || [];
+      if (!rooms.length) {
+        box.textContent = `No active WiFi rooms yet (${data?.lanUrl || 'Solo/Offline ready'}). Click Create World to host.`;
+        return;
+      }
+      box.innerHTML = '';
+      rooms.forEach(rm => {
+        const div = document.createElement('div');
+        div.className = 'lan-item';
+        const names = (rm.players || []).map(p => p.name).join(', ') || 'Host';
+        div.innerHTML = `<span><strong>${rm.code}</strong> · ${names} (${rm.playerCount})</span>`;
+        const jb = document.createElement('button');
+        jb.className = 'lobby-btn';
+        jb.style.padding = '2px 8px';
+        jb.style.fontSize = '10px';
+        jb.textContent = 'Join';
+        jb.onclick = () => {
+          if (rm.lanUrl && rm.lanUrl.indexOf(location.host) === -1 && location.hostname === 'localhost') {
+            location.href = rm.lanUrl;
+            return;
+          }
+          connection.joinRoom(rm.code, getProfile());
+        };
+        div.appendChild(jb);
+        box.appendChild(div);
+      });
+    }
+
+    document.getElementById('btn-create-room').addEventListener('click', () => {
+      connection.createRoom(getProfile(), spawnMode, selectedSpawn);
+    });
+    document.getElementById('btn-join-room').addEventListener('click', () => {
+      const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+      if (code) connection.joinRoom(code, getProfile());
+    });
+    document.getElementById('btn-refresh-lan').addEventListener('click', () => connection.refreshLanRooms());
+    document.getElementById('btn-spawn-group').addEventListener('click', () => {
+      spawnMode = 'group';
+      document.getElementById('btn-spawn-group').classList.add('active');
+      document.getElementById('btn-spawn-indiv').classList.remove('active');
+      connection.setSpawn('group', selectedSpawn);
+      drawLobbySpawnMap();
+    });
+    document.getElementById('btn-spawn-indiv').addEventListener('click', () => {
+      spawnMode = 'individual';
+      document.getElementById('btn-spawn-indiv').classList.add('active');
+      document.getElementById('btn-spawn-group').classList.remove('active');
+      connection.setSpawn('individual', selectedSpawn);
+      drawLobbySpawnMap();
+    });
+
+    // UI Events
+    document.getElementById('enter-btn').addEventListener('click', () => {
+      if (connection.roomCode === 'SOLO') {
+        connection.createRoom(getProfile(), spawnMode, selectedSpawn);
+      }
+      connection.startMatch();
+    });
+
+    document.getElementById('btn-spawn-monsters').addEventListener('click', () => controller.spawnDevMonsters());
+    document.getElementById('btn-spawn-fire').addEventListener('click', () => controller.spawnDevFire());
+
+    document.querySelectorAll('#mood-bar .pill-btn[data-mood]').forEach(btn => {
+      btn.addEventListener('click', () => setMood(Number(btn.dataset.mood), true));
     });
     document.querySelectorAll('.scenic-bar [data-spot]').forEach(btn => {
       btn.addEventListener('click', () => controller.teleportScenic(btn.dataset.spot));
@@ -477,23 +825,28 @@
 
     let dragging = false;
     let downX = 0, downY = 0;
+    renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
     renderer.domElement.addEventListener('mousedown', (e) => {
       downX = e.clientX; downY = e.clientY;
       if (controller.entered && mapModal.style.display !== 'flex' && !journalModal.classList.contains('open')) {
+        if (e.button === 2) {
+          controller.sprayWater();
+          return;
+        }
         dragging = true;
       }
     });
     addEventListener('mouseup', (e) => {
       dragging = false;
       if (!controller.entered || mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+      if (e.button === 0 && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
         if (document.pointerLockElement === renderer.domElement) {
-          controller.interactAtCrosshair(0, 0);
+          if (!controller.interactAtCrosshair(0, 0)) controller.shootCarbine(0, 0);
         } else if (e.target === renderer.domElement) {
           const rect = renderer.domElement.getBoundingClientRect();
           const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
           const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-          controller.interactAtCrosshair(ndcX, ndcY);
+          if (!controller.interactAtCrosshair(ndcX, ndcY)) controller.shootCarbine(ndcX, ndcY);
         }
       }
     });
@@ -519,6 +872,11 @@
       if (e.code >= 'Digit1' && e.code <= 'Digit6') setMood(Number(e.code.slice(5)) - 1);
       if (e.code === 'KeyE' && !controller.flyMode) controller.interactOrClimb();
       if (e.code === 'KeyC' && !controller.flyMode) controller.toggleRockSit();
+      if (e.code === 'KeyR') controller.reloadCarbine();
+      if (e.code === 'KeyB') controller.sprayWater();
+      if (e.code === 'KeyQ') controller.throwFlare();
+      if (e.code === 'KeyT') controller.spawnDevMonsters();
+      if (e.code === 'KeyY') controller.spawnDevFire();
       if (e.code === 'KeyF') {
         controller.toggleFly();
         document.getElementById('btn-fly').classList.toggle('active', controller.flyMode);
@@ -559,6 +917,10 @@
       const modalOpen = mapModal.style.display === 'flex' || journalModal.classList.contains('open');
       const stats = controller.update(dt, elapsed, modalOpen, currentFps);
       renderer.render(scene, camera);
+
+      document.getElementById('underwater-overlay').classList.toggle('active', Boolean(stats.isUnderwater));
+      document.getElementById('hud-flares').textContent = stats.flaresLeft ?? 2;
+      if (controller.autoBiomeMood) syncMoodUI(stats.activeMoodIdx);
 
       const pill = document.getElementById('interact-pill');
       if (stats.interactLabel && !modalOpen && controller.entered) {
