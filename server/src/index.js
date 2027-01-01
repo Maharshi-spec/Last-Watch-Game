@@ -295,6 +295,31 @@ function handleWsMessage(client, rawText) {
       break;
     }
 
+    case 'leave_room': {
+      if (!room) {
+        sendTo(client.id, { type: 'left_room', code: 'SOLO' });
+        return;
+      }
+      const prevCode = room.code;
+      room.removePlayer(client.id);
+      client.roomCode = null;
+      // Rotate sessionToken so an intentional leave never auto-rejoins the old room
+      client.sessionToken = crypto.randomBytes(16).toString('hex');
+      room.broadcast(sendTo, {
+        type: 'room_update',
+        hostId: room.hostId,
+        spawnMode: room.spawnMode,
+        groupSpawn: room.groupSpawn,
+        summary: room.getSummary(lobby.getPrimaryLanUrl())
+      });
+      if (room.started) {
+        room.broadcast(sendTo, room.buildWorldState(false));
+      }
+      sendTo(client.id, { type: 'left_room', code: prevCode, sessionToken: client.sessionToken });
+      console.log(`[NET] Player ${client.id} intentionally left room ${prevCode}`);
+      break;
+    }
+
     case 'player_state': {
       if (!room) return;
       const p = room.players.get(client.id);

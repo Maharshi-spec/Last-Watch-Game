@@ -428,11 +428,20 @@ export function createRemotePlayerManager(scene, terrain) {
     return out;
   }
 
+  function clearAll() {
+    for (const ent of remotes.values()) {
+      root.remove(ent.ranger.root);
+      ent.tag?.tex?.dispose?.();
+    }
+    remotes.clear();
+  }
+
   return {
     root,
     remotes,
     syncPlayers,
     resetSmoothing,
+    clearAll,
     update,
     getDebugInfo,
     getMapMarkers

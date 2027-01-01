@@ -110,6 +110,23 @@
       box-shadow: 0 0 6px rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.2s;
     }
     #crosshair.active { opacity: 1; }
+    #crosshair.style-cross {
+      width: 14px; height: 14px; border-radius: 0; background: transparent; box-shadow: none;
+    }
+    #crosshair.style-cross::before,
+    #crosshair.style-cross::after {
+      content: ''; position: absolute; background: rgba(255, 245, 220, 0.85);
+      box-shadow: 0 0 4px rgba(0,0,0,0.65);
+    }
+    #crosshair.style-cross::before { left: 6px; top: 0; width: 2px; height: 14px; }
+    #crosshair.style-cross::after  { top: 6px; left: 0; height: 2px; width: 14px; }
+    #crosshair.style-off { display: none; }
+    #hud.hud-hidden .top-bar,
+    #hud.hud-hidden .hint-box,
+    #hud.hud-hidden .scenic-bar { opacity: 0 !important; pointer-events: none !important; }
+    #hud.hud-scaled .top-bar,
+    #hud.hud-scaled .hint-box,
+    #hud.hud-scaled .scenic-bar { zoom: var(--hud-scale, 1); }
 
     #map-modal {
       position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center;
@@ -358,6 +375,7 @@
   </div>
 
   <div id="underwater-overlay"></div>
+  <div id="pointer-lock-overlay"></div>
   <div id="toast"></div>
   <div id="net-debug" style="display:none;position:fixed;left:14px;top:92px;z-index:45;background:rgba(14,16,18,0.86);border:1px solid rgba(114,226,148,0.45);border-radius:8px;padding:8px 10px;font:11px/1.45 'JetBrains Mono',monospace;color:#bff5cc;pointer-events:none;min-width:190px;"></div>
 
@@ -373,6 +391,8 @@
     import { createFirstPersonViewmodel } from '../../src/entities/viewmodel.js';
     import { createValleyWorld } from './map.model.js';
     import { createValleyController } from './map.anim.js';
+    import { createPauseMenu, formatKeybindCode } from '../../src/ui/pauseMenu.js';
+    import { createAudioBus } from '../../src/audio/audioBus.js';
 
     const container = document.getElementById('canvas-container');
     const { renderer, profile } = createAdaptiveRenderer({
@@ -389,6 +409,9 @@
     scene.add(camera);
     const culler = createViewCuller(1);
     const pixelController = createAdaptivePixelController(renderer, profile);
+    const audioBus = createAudioBus();
+    window.addEventListener('pointerdown', () => audioBus.unlock(), { once: true });
+    window.addEventListener('keydown', () => audioBus.unlock(), { once: true });
 
     const toastEl = document.getElementById('toast');
     let toastTimer = null;
@@ -414,7 +437,10 @@
     }
     showJournalEntry(0);
     document.querySelectorAll('.jtab').forEach(b => b.addEventListener('click', () => showJournalEntry(Number(b.dataset.entry))));
-    document.getElementById('journal-close').addEventListener('click', () => journalModal.classList.remove('open'));
+    document.getElementById('journal-close').addEventListener('click', () => {
+      journalModal.classList.remove('open');
+      syncPointerLockUI();
+    });
 
     const world = await createValleyWorld(scene, { graphicsProfile: profile });
     const monsterManager = createMonsterManager(scene, world.terrain);
@@ -481,7 +507,10 @@
       viewmodel.setVisible(true);
       document.getElementById('intro-overlay').classList.add('hidden');
       document.getElementById('hud').classList.add('visible');
-      renderer.domElement.requestPointerLock?.();
+      audioBus.startAmbience();
+      audioBus.playAlertPing();
+      requestCanvasLock();
+      syncPointerLockUI();
     }
 
     const connection = createGameConnection(world.mapData, {
@@ -493,7 +522,11 @@
         document.getElementById('room-code-badge').textContent = msg.code;
         document.getElementById('hud-code').textContent = msg.code;
         syncRoleUI(msg.summary);
+        audioBus.playAlertPing();
         showToast(`Joined World ${msg.code}`);
+      },
+      onLeftRoom: () => {
+        returnToLobbyUI();
       },
       onRoomUpdate: msg => {
         if (msg.spawnMode) {
@@ -506,6 +539,7 @@
           drawLobbySpawnMap();
         }
         syncRoleUI(msg.summary);
+        if (controller.entered && !isPointerLocked) syncPointerLockUI();
       },
       onError: err => showToast(err),
       onMatchStarted: msg => enterValleyMatch(msg),
@@ -555,10 +589,16 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        clearHeldInputs();
+      } else {
         remotePlayers.resetSmoothing?.();
         monsterManager.resetSmoothing?.();
+        syncPointerLockUI();
       }
+    });
+    window.addEventListener('blur', () => {
+      clearHeldInputs();
     });
 
     const controller = createValleyController(world, camera, {
@@ -580,7 +620,13 @@
         journalModal.classList.add('open');
       },
       onOpenMap: () => toggleMap(),
-      onCycleTime: () => setMood(world.skySystem.getCurrentMood() + 1)
+      onCycleTime: () => setMood(world.skySystem.getCurrentMood() + 1),
+      onAudioEvent: (kind, arg) => {
+        if (kind === 'gunshot') audioBus.playGunshot();
+        else if (kind === 'water') audioBus.playWaterSpray();
+        else if (kind === 'flare') audioBus.playFlare();
+        else if (kind === 'footstep') audioBus.playFootstep(Boolean(arg));
+      }
     });
 
     function syncMoodUI(activeMoodIdx) {
@@ -719,9 +765,11 @@
       const open = mapModal.style.display === 'flex';
       mapModal.style.display = open ? 'none' : 'flex';
       if (!open) {
-        if (document.pointerLockElement) document.exitPointerLock();
+        clearHeldInputs();
+        if (document.pointerLockElement) document.exitPointerLock?.();
         renderMap();
       }
+      syncPointerLockUI();
     }
 
     // Lobby & Spawn Picker UI (all 6 role buttons stay enabled for Host AND every Client!)
@@ -884,6 +932,7 @@
     // UI Events
     document.getElementById('enter-btn').addEventListener('click', () => {
       if (connection.roomCode === 'SOLO') {
+        requestCanvasLock(true);
         connection.createRoom(getProfile(), spawnMode, selectedSpawn);
         connection.startMatch();
         return;
@@ -892,6 +941,7 @@
         showToast('Waiting for the room Host to start the match...');
         return;
       }
+      requestCanvasLock(true);
       connection.startMatch();
     });
 
@@ -926,73 +976,327 @@
       toggleMap();
     });
 
+    const pointerLockOverlay = document.getElementById('pointer-lock-overlay');
+    const crosshairEl = document.getElementById('crosshair');
+    let isPointerLocked = false;
+    let lastLockTimeMs = 0;
+    let suppressNextMouseUp = false;
     let dragging = false;
     let downX = 0, downY = 0;
-    renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+    let lwSettings = null;
+    let currentRenderScale = 1.0;
+
+    function getTargetPixelRatio() {
+      return Math.max(0.45, Math.min(window.devicePixelRatio || 1, 2) * currentRenderScale);
+    }
+
+    function refreshHudKeyHints() {
+      const kb = lwSettings?.keybinds;
+      const hintBox = document.querySelector('.hint-box');
+      if (!kb || !hintBox) return;
+      hintBox.innerHTML =
+        `<kbd>${formatKeybindCode(kb.moveForward)}${formatKeybindCode(kb.moveLeft)}${formatKeybindCode(kb.moveBackward)}${formatKeybindCode(kb.moveRight)}</kbd> Move &bull; ` +
+        `<kbd>${formatKeybindCode(kb.sprint)}</kbd> Sprint &bull; <kbd>${formatKeybindCode(kb.jump)}</kbd> Jump/Swim &bull; ` +
+        `<kbd>${formatKeybindCode(kb.interact)}</kbd> Interact &bull; <kbd>${formatKeybindCode(kb.spawnTestMonsters)}</kbd> Spawn 3 Monsters<br>` +
+        `<kbd>${formatKeybindCode(kb.fire)}</kbd> Fire Carbine &bull; <kbd>${formatKeybindCode(kb.reload)}</kbd> Reload &bull; ` +
+        `<kbd>${formatKeybindCode(kb.sprayWater)} / ${formatKeybindCode(kb.sprayWaterAlt)}</kbd> Water Spray &bull; ` +
+        `<kbd>${formatKeybindCode(kb.throwFlare)}</kbd> Flare &bull; <kbd>${formatKeybindCode(kb.toggleMap)}</kbd> Map`;
+    }
+
+    function applySettings(nextSettings, reason = 'init') {
+      if (!nextSettings) return;
+      lwSettings = nextSettings;
+      const { display, graphics, audio, keybinds, mouse } = nextSettings;
+
+      // Display: Fullscreen (only request/exit on explicit user toggle)
+      if (reason === 'display.fullscreen') {
+        if (display.fullscreen && !document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {
+            pauseMenu.setFullscreenState(false);
+          });
+        } else if (!display.fullscreen && document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      // Display: FOV (keep vmCamera.fov stable so FPP hands/gun never clip or stretch)
+      if (camera.fov !== display.fov) {
+        camera.fov = display.fov;
+        camera.updateProjectionMatrix();
+      }
+
+      // Display: Brightness / Exposure multiplier composed on top of active mood
+      world.skySystem.setExposureMultiplier(display.brightness / 100, renderer);
+
+      // Display: UI Scale (HUD bars only — never warps WebGL canvas, lobby, or Pause Menu)
+      const hudEl = document.getElementById('hud');
+      hudEl.style.setProperty('--hud-scale', String((display.uiScale || 100) / 100));
+      hudEl.classList.toggle('hud-scaled', (display.uiScale || 100) !== 100);
+
+      // Display: Crosshair Style
+      crosshairEl.classList.toggle('style-cross', display.crosshairStyle === 'Cross');
+      crosshairEl.classList.toggle('style-off', display.crosshairStyle === 'Off');
+
+      // Display: Show Gameplay HUD
+      hudEl.classList.toggle('hud-hidden', !display.showHud);
+
+      // Graphics: Render Scale
+      currentRenderScale = Math.max(0.5, Math.min(1.0, (graphics.renderScale || 100) / 100));
+      renderer.setPixelRatio(getTargetPixelRatio());
+      if (pixelController?.setManualQualityBias) {
+        pixelController.setManualQualityBias(currentRenderScale);
+      }
+
+      // Graphics: Shadows (safe disposal inside sky.js)
+      world.skySystem.setShadowQuality(graphics.shadows, renderer);
+
+      // Graphics: View / Fog Distance
+      const farMap = { Short: 1400, Medium: 2400, Far: 3600 };
+      const fogMap = { Short: 1.45, Medium: 1.08, Far: 0.85 };
+      const distMap = { Short: 950, Medium: 1450, Far: 1950 };
+      const nextFar = farMap[graphics.viewDistance] || 3600;
+      if (camera.far !== nextFar) {
+        camera.far = nextFar;
+        camera.updateProjectionMatrix();
+      }
+      world.skySystem.setFogScale(fogMap[graphics.viewDistance] || 1.0);
+      controller.setMaxRenderDist(distMap[graphics.viewDistance] || 1950);
+
+      // Graphics: Particles / Fire FX & Pollen motes + Foliage / Grass Detail
+      effectsSystem.setParticleDensity(graphics.particles);
+      if (world.skySystem.motePoints) {
+        world.skySystem.motePoints.visible = graphics.particles !== 'Low';
+      }
+      controller.setFoliageDetail(graphics.foliage);
+
+      // Graphics & Mouse: FPP Weapon Sway / Bob & Look-Lag / Inertia
+      viewmodel.setMotionOptions({
+        weaponSway: graphics.weaponSway,
+        viewmodelLag: mouse.viewmodelLag
+      });
+
+      // Audio bus
+      audioBus.applyAudioSettings(audio);
+
+      // Keybinds
+      controller.setKeybinds(keybinds);
+      if (reason.startsWith('keybinds.') || reason === 'all.reset') {
+        clearHeldInputs();
+      }
+      refreshHudKeyHints();
+    }
+
+    function returnToLobbyUI() {
+      clearHeldInputs();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      audioBus.stopAmbience();
+      monsterManager.clearAll?.();
+      remotePlayers.clearAll?.();
+      effectsSystem.clearAll?.();
+      controller.resetForLobby();
+      viewmodel.setVisible(false);
+      mapModal.style.display = 'none';
+      journalModal.classList.remove('open');
+      document.getElementById('hud').classList.remove('visible');
+      document.getElementById('intro-overlay').classList.remove('hidden');
+      document.getElementById('room-code-badge').textContent = 'SOLO';
+      document.getElementById('hud-code').textContent = 'SOLO';
+      document.getElementById('hud-hp').textContent = '100';
+      document.getElementById('hud-danger').textContent = '0%';
+      localHp = 100;
+      syncRoleUI(null);
+      syncPointerLockUI();
+    }
+
+    const pauseMenu = createPauseMenu(pointerLockOverlay, {
+      applySettings,
+      onResume: () => {
+        suppressNextMouseUp = true;
+        requestCanvasLock();
+      },
+      onTestSound: () => {
+        audioBus.unlock();
+        audioBus.playTestSound();
+        showToast('Playing test radio tone');
+      },
+      onLeaveGame: () => {
+        const wasSolo = connection.roomCode === 'SOLO' || !connection.isConnected;
+        clearHeldInputs();
+        if (document.pointerLockElement) document.exitPointerLock?.();
+        connection.leaveRoom();
+        if (wasSolo) returnToLobbyUI();
+        showToast('Returned to lobby');
+      },
+      onCopyCode: code => {
+        showToast(`Copied room code: ${code}`);
+      }
+    });
+    lwSettings = pauseMenu.getSettings();
+    applySettings(lwSettings, 'init');
+
+    document.addEventListener('fullscreenchange', () => {
+      pauseMenu.setFullscreenState(Boolean(document.fullscreenElement));
+    });
+
+    function isModalOpen() {
+      return mapModal.style.display === 'flex' || journalModal.classList.contains('open');
+    }
+
+    function clearHeldInputs() {
+      if (controller?.keys) {
+        for (const k of Object.keys(controller.keys)) controller.keys[k] = false;
+      }
+      dragging = false;
+    }
+
+    function syncPointerLockUI() {
+      isPointerLocked = document.pointerLockElement === renderer.domElement;
+      const inPlay = Boolean(controller.entered) && !isModalOpen();
+      crosshairEl.classList.toggle('active', inPlay && isPointerLocked);
+      const d = connection.getDebugStats?.() || { mode: 'SOLO', roomCode: 'SOLO', players: 1, maxPlayers: 6 };
+      pauseMenu.syncContext({
+        mode: d.mode,
+        role: selectedRole.id,
+        players: d.players,
+        maxPlayers: d.maxPlayers,
+        roomCode: d.roomCode,
+        entered: Boolean(controller.entered),
+        modalOpen: isModalOpen(),
+        locked: isPointerLocked
+      });
+    }
+
+    function requestCanvasLock(allowPreEntry = false) {
+      if ((!controller.entered && !allowPreEntry) || isModalOpen()) return;
+      const canvas = renderer.domElement;
+      if (document.pointerLockElement === canvas) {
+        syncPointerLockUI();
+        return;
+      }
+      try {
+        const p = canvas.requestPointerLock?.();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // Safely absorb SecurityError / cooldown / missing user-gesture rejections
+            syncPointerLockUI();
+          });
+        }
+      } catch {
+        syncPointerLockUI();
+      }
+    }
+
+    function isMouseBound(button, action) {
+      return lwSettings?.keybinds?.[action] === `Mouse${button}`;
+    }
+
+    renderer.domElement.addEventListener('contextmenu', e => {
+      if (isMouseBound(2, 'sprayWater') || isMouseBound(2, 'fire') || controller.entered) {
+        e.preventDefault();
+      }
+    });
     renderer.domElement.addEventListener('mousedown', (e) => {
       downX = e.clientX; downY = e.clientY;
-      if (controller.entered && mapModal.style.display !== 'flex' && !journalModal.classList.contains('open')) {
-        if (e.button === 2) {
-          controller.sprayWater();
-          return;
-        }
-        dragging = true;
+      if (!controller.entered || isModalOpen()) return;
+      // Clicking canvas while unlocked ONLY requests pointer lock — never fires or sprays!
+      if (!isPointerLocked) {
+        e.preventDefault();
+        suppressNextMouseUp = true;
+        requestCanvasLock();
+        return;
+      }
+      if (performance.now() - lastLockTimeMs < 60) {
+        suppressNextMouseUp = true;
+        return;
+      }
+      if (isMouseBound(e.button, 'sprayWater')) {
+        controller.sprayWater();
       }
     });
     addEventListener('mouseup', (e) => {
       dragging = false;
-      if (!controller.entered || mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
-      if (e.button === 0 && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
-        if (document.pointerLockElement === renderer.domElement) {
-          if (!controller.interactAtCrosshair(0, 0)) controller.shootCarbine(0, 0);
-        } else if (e.target === renderer.domElement) {
-          const rect = renderer.domElement.getBoundingClientRect();
-          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-          if (!controller.interactAtCrosshair(ndcX, ndcY)) controller.shootCarbine(ndcX, ndcY);
-        }
+      if (suppressNextMouseUp) {
+        suppressNextMouseUp = false;
+        return;
+      }
+      if (!controller.entered || isModalOpen() || !isPointerLocked) return;
+      if (performance.now() - lastLockTimeMs < 60) return;
+      if (isMouseBound(e.button, 'fire') && Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+        if (!controller.interactAtCrosshair(0, 0)) controller.shootCarbine(0, 0);
       }
     });
     addEventListener('mousemove', (e) => {
-      if (!controller.entered || mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
-      if (document.pointerLockElement === renderer.domElement || dragging) {
-        controller.player.yaw -= e.movementX * 0.0022;
-        controller.player.pitch = Math.max(-1.45, Math.min(1.45, controller.player.pitch - e.movementY * 0.0022));
-      }
+      if (!controller.entered || isModalOpen() || !isPointerLocked) return;
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      const mCfg = lwSettings?.mouse;
+      // Guard against Chromium pointer-lock single-frame spike bug (toggleable in Mouse tab)
+      if ((mCfg?.spikeClamp !== false) && (Math.abs(dx) > 180 || Math.abs(dy) > 180)) return;
+      const sens = mCfg?.sensitivity ?? 1.0;
+      const vRatio = mCfg?.verticalRatio ?? 1.0;
+      const invX = mCfg?.invertX ? -1 : 1;
+      const invY = mCfg?.invertY ? -1 : 1;
+      controller.player.yaw -= dx * 0.0022 * sens * invX;
+      controller.player.pitch = Math.max(-1.45, Math.min(1.45, controller.player.pitch - dy * 0.0022 * sens * vRatio * invY));
     });
     document.addEventListener('pointerlockchange', () => {
-      document.getElementById('crosshair').classList.toggle('active', document.pointerLockElement === renderer.domElement);
+      const wasLocked = isPointerLocked;
+      isPointerLocked = document.pointerLockElement === renderer.domElement;
+      if (isPointerLocked && !wasLocked) {
+        lastLockTimeMs = performance.now();
+      } else if (!isPointerLocked && wasLocked) {
+        clearHeldInputs();
+      }
+      syncPointerLockUI();
+    });
+    document.addEventListener('pointerlockerror', () => {
+      syncPointerLockUI();
     });
 
     let uiHidden = false;
     let netDebugOpen = false;
     const netDebugEl = document.getElementById('net-debug');
     addEventListener('keydown', (e) => {
-      if (e.code === 'F3') {
+      if (pauseMenu.isListeningKeybind()) return;
+      const kb = lwSettings?.keybinds || {};
+      if (e.code === (kb.toggleNetDebug || 'F3')) {
         e.preventDefault();
         netDebugOpen = !netDebugOpen;
         netDebugEl.style.display = netDebugOpen ? 'block' : 'none';
         return;
       }
-      controller.keys[e.code] = true;
-      if (!controller.entered) return;
-      if (e.code === 'Escape' && journalModal.classList.contains('open')) { journalModal.classList.remove('open'); return; }
+      if (!controller.entered) {
+        controller.keys[e.code] = true;
+        return;
+      }
+      if (e.code === 'Escape' && journalModal.classList.contains('open')) { journalModal.classList.remove('open'); syncPointerLockUI(); return; }
       if (e.code === 'Escape' && mapModal.style.display === 'flex') { toggleMap(); return; }
-      if (e.code === 'KeyM') { toggleMap(); return; }
+      if (e.code === 'Escape' && pauseMenu.getView() !== 'hidden') { pauseMenu.handleEscape(); return; }
+      // Don't move or trigger gameplay hotkeys while Pause Menu / Settings is open
+      if (pauseMenu.getView() !== 'hidden' && e.code !== (kb.toggleMap || 'KeyM')) return;
+      controller.keys[e.code] = true;
+      if (e.code === (kb.toggleMap || 'KeyM')) { toggleMap(); return; }
+      if (e.code === (kb.toggleJournal || 'KeyJ')) {
+        if (document.pointerLockElement) document.exitPointerLock?.();
+        journalModal.classList.toggle('open');
+        syncPointerLockUI();
+        return;
+      }
       if (mapModal.style.display === 'flex' || journalModal.classList.contains('open')) return;
       if (e.code >= 'Digit1' && e.code <= 'Digit6') setMood(Number(e.code.slice(5)) - 1);
-      if (e.code === 'KeyE' && !controller.flyMode) controller.interactOrClimb();
-      if (e.code === 'KeyC' && !controller.flyMode) controller.toggleRockSit();
-      if (e.code === 'KeyR') controller.reloadCarbine();
-      if (e.code === 'KeyB') controller.sprayWater();
-      if (e.code === 'KeyQ') controller.throwFlare();
-      if (e.code === 'KeyT') controller.spawnDevMonsters();
-      if (e.code === 'KeyY') controller.spawnDevFire();
-      if (e.code === 'KeyF') {
+      if (e.code === (kb.interact || 'KeyE') && !controller.flyMode) controller.interactOrClimb();
+      if (e.code === (kb.sitOrDive || 'KeyC') && !controller.flyMode) controller.toggleRockSit();
+      if (e.code === (kb.reload || 'KeyR')) controller.reloadCarbine();
+      if (e.code === (kb.sprayWaterAlt || 'KeyB')) controller.sprayWater();
+      if (e.code === (kb.throwFlare || 'KeyQ')) controller.throwFlare();
+      if (e.code === (kb.spawnTestMonsters || 'KeyT')) controller.spawnDevMonsters();
+      if (e.code === (kb.spawnTestFire || 'KeyY')) controller.spawnDevFire();
+      if (e.code === (kb.toggleFly || 'KeyF')) {
         controller.toggleFly();
         document.getElementById('btn-fly').classList.toggle('active', controller.flyMode);
       }
-      if (e.code === 'KeyH') {
+      if (e.code === (kb.toggleHud || 'KeyH')) {
         uiHidden = !uiHidden;
         document.getElementById('hud').style.opacity = uiHidden ? '0' : '1';
       }
@@ -1003,6 +1307,7 @@
       camera.aspect = innerWidth / innerHeight;
       camera.updateProjectionMatrix();
       viewmodel.resize(innerWidth, innerHeight);
+      renderer.setPixelRatio(getTargetPixelRatio());
       renderer.setSize(innerWidth, innerHeight);
     });
 
@@ -1060,7 +1365,7 @@
             : '• none';
           netDebugEl.innerHTML =
             `Role: ${d.mode} | Self ID: ${String(connection.playerId || '-').slice(0, 6)}<br>` +
-            `My Role: ${selectedRole.id} | VM Visible: ${vmVis}<br>` +
+            `My Role: ${selectedRole.id} | VM: ${vmVis} | Lock: ${isPointerLocked ? 'YES' : 'NO'}<br>` +
             `Room: ${d.roomCode} | Players: ${d.players}/${d.maxPlayers}<br>` +
             `Remote Rendered: ${rInfo.renderedCount}/${expectedRemotes}<br>` +
             `${mateLines}<br>` +

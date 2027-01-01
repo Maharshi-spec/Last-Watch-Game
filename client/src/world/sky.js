@@ -96,6 +96,10 @@ export function createSkySystem(scene, options = {}) {
   const mapH = options.mapH ?? 2000;
   const darkForest = options.darkForest ?? { X: 1920, Y: 1510, RX: 455, RY: 365 };
   const shadowSize = options.shadowMapSize ?? 2048;
+  let exposureMultiplier = 1.0;
+  let fogScale = 1.0;
+  let baseExposure = MOODS[0].exposure;
+  let baseFogDensity = MOODS[0].fogDensity;
 
   const atmoUniforms = {
     uAtmoMid:     { value: new THREE.Color(MOODS[0].atmoMid) },
@@ -420,7 +424,8 @@ export function createSkySystem(scene, options = {}) {
     atmoUniforms.uAtmoHorizon.value.setHex(m.atmoHorizon);
     atmoUniforms.uAtmoSun.value.setHex(m.atmoSun);
     atmoUniforms.uGrassTint.value.setHex(m.grassTint);
-    atmoUniforms.uFogDensity.value = m.fogDensity;
+    baseFogDensity = m.fogDensity;
+    atmoUniforms.uFogDensity.value = baseFogDensity * fogScale;
     atmoUniforms.uHeightFogY.value = m.heightFogY;
     atmoUniforms.uHeightFogStr.value = m.heightFogStr;
 
@@ -448,7 +453,8 @@ export function createSkySystem(scene, options = {}) {
       hooks.waterUniforms.uLakeReflectionStrength.value = m.lakeReflectionStrength || 0;
     }
     if (hooks.renderer) {
-      hooks.renderer.toneMappingExposure = m.exposure;
+      baseExposure = m.exposure;
+      hooks.renderer.toneMappingExposure = baseExposure * exposureMultiplier;
     }
     return currentMood;
   }
@@ -476,7 +482,8 @@ export function createSkySystem(scene, options = {}) {
     atmoUniforms.uAtmoHorizon.value.lerp(_cTmp.setHex(m.atmoHorizon), k);
     atmoUniforms.uAtmoSun.value.lerp(_cTmp.setHex(m.atmoSun), k);
     atmoUniforms.uGrassTint.value.lerp(_cTmp.setHex(m.grassTint), k);
-    atmoUniforms.uFogDensity.value += (m.fogDensity - atmoUniforms.uFogDensity.value) * k;
+    baseFogDensity += (m.fogDensity - baseFogDensity) * k;
+    atmoUniforms.uFogDensity.value = baseFogDensity * fogScale;
     atmoUniforms.uHeightFogY.value += (m.heightFogY - atmoUniforms.uHeightFogY.value) * k;
     atmoUniforms.uHeightFogStr.value += (m.heightFogStr - atmoUniforms.uHeightFogStr.value) * k;
 
@@ -504,13 +511,44 @@ export function createSkySystem(scene, options = {}) {
       hooks.waterUniforms.uLakeReflectionStrength.value += ((m.lakeReflectionStrength || 0) - hooks.waterUniforms.uLakeReflectionStrength.value) * k;
     }
     if (hooks.renderer) {
-      hooks.renderer.toneMappingExposure += (m.exposure - hooks.renderer.toneMappingExposure) * k;
+      baseExposure += (m.exposure - baseExposure) * k;
+      hooks.renderer.toneMappingExposure = baseExposure * exposureMultiplier;
     }
     return currentMood;
   }
 
   function setUnderwater(val) {
     atmoUniforms.uUnderwater.value = val;
+  }
+
+  function setExposureMultiplier(mult, renderer) {
+    exposureMultiplier = Math.max(0.5, Math.min(2.0, Number(mult) || 1.0));
+    if (renderer) renderer.toneMappingExposure = baseExposure * exposureMultiplier;
+  }
+
+  function setFogScale(scale) {
+    fogScale = Math.max(0.4, Math.min(2.5, Number(scale) || 1.0));
+    atmoUniforms.uFogDensity.value = baseFogDensity * fogScale;
+  }
+
+  function setShadowQuality(level, renderer) {
+    if (!renderer) return;
+    if (level === 'Off') {
+      renderer.shadowMap.enabled = false;
+      dirLight.castShadow = false;
+      return;
+    }
+    const size = level === 'Low' ? 512 : (level === 'Medium' ? 1024 : 2048);
+    renderer.shadowMap.enabled = true;
+    dirLight.castShadow = true;
+    if (dirLight.shadow.mapSize.x !== size || dirLight.shadow.mapSize.y !== size) {
+      if (dirLight.shadow.map) {
+        dirLight.shadow.map.dispose();
+        dirLight.shadow.map = null;
+      }
+      dirLight.shadow.mapSize.set(size, size);
+    }
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function update(elapsed, focusPos) {
@@ -543,6 +581,9 @@ export function createSkySystem(scene, options = {}) {
     applyMood,
     blendToMood,
     setUnderwater,
+    setExposureMultiplier,
+    setFogScale,
+    setShadowQuality,
     update,
     getCurrentMood: () => currentMood
   };

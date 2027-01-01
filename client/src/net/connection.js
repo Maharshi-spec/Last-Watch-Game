@@ -9,6 +9,9 @@ function loadToken() {
 function saveToken(tok) {
   try { if (tok) sessionStorage.setItem(SESSION_KEY, tok); } catch { /* storage blocked */ }
 }
+function clearToken() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage blocked */ }
+}
 
 /**
  * Unified Network + Local Solo Simulation Client.
@@ -192,6 +195,18 @@ export function createGameConnection(mapData, callbacks = {}) {
         case 'match_started':
           if (callbacks.onMatchStarted) callbacks.onMatchStarted(msg);
           break;
+        case 'left_room':
+          if (msg.sessionToken) saveToken(msg.sessionToken);
+          else clearToken();
+          roomCode = 'SOLO';
+          hostId = playerId;
+          isHost = true;
+          lastSummary = null;
+          lastPlayers = 1;
+          lastFires = 0;
+          lastMonsters = 0;
+          if (callbacks.onLeftRoom) callbacks.onLeftRoom(msg);
+          break;
         case 'world_state':
           snapCount++;
           lastPlayers = (msg.players || []).filter(p => p.connected !== false).length;
@@ -297,6 +312,29 @@ export function createGameConnection(mapData, callbacks = {}) {
       return;
     }
     send({ type: 'update_profile', role: patch.role, name: patch.name, ready: patch.ready });
+  }
+
+  function leaveRoom() {
+    soloStarted = false;
+    soloPlayer.entered = false;
+    soloPlayer.hp = 100;
+    soloPlayer.downedTimer = 0;
+    soloPlayer.noise = 0;
+    soloPlayer.fireCooldown = 0;
+    soloFire.fires?.clear?.();
+    soloMonster.monsters?.clear?.();
+    const sent = roomCode !== 'SOLO' && send({ type: 'leave_room' });
+    roomCode = 'SOLO';
+    hostId = playerId;
+    isHost = true;
+    lastSummary = null;
+    lastPlayers = 1;
+    lastFires = 0;
+    lastMonsters = 0;
+    clearToken();
+    if (!sent && callbacks.onLeftRoom) {
+      callbacks.onLeftRoom({ type: 'left_room', code: 'SOLO' });
+    }
   }
 
   function startMatch() {
@@ -469,6 +507,7 @@ export function createGameConnection(mapData, callbacks = {}) {
     setSpawn,
     setRole,
     updateProfile,
+    leaveRoom,
     startMatch,
     sendPlayerState,
     fireShot,

@@ -12,6 +12,7 @@ export function createEffectsSystem(scene, terrain) {
 
   const fireGroups = new Map();
   const transientFx = [];
+  let particleDensity = 'High'; // 'Low' | 'Medium' | 'High'
 
   const flameGeo = new THREE.ConeGeometry(1.0, 2.8, 5);
   flameGeo.translate(0, 1.4, 0);
@@ -73,8 +74,20 @@ export function createEffectsSystem(scene, terrain) {
     }
   }
 
+  function setParticleDensity(level) {
+    particleDensity = (level === 'Low' || level === 'Medium' || level === 'High') ? level : 'High';
+  }
+
+  function clearAll() {
+    for (const ent of fireGroups.values()) root.remove(ent.g);
+    fireGroups.clear();
+    for (const fx of transientFx) root.remove(fx.m);
+    transientFx.length = 0;
+  }
+
   function spawnWaterSpray(origin, dir) {
-    for (let i = 0; i < 14; i++) {
+    const count = particleDensity === 'Low' ? 6 : (particleDensity === 'Medium' ? 10 : 14);
+    for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(dropGeo, new THREE.MeshBasicMaterial({ color: 0x7de8ff, transparent: true, opacity: 0.82 }));
       m.position.copy(origin);
       const vel = dir.clone().multiplyScalar(18 + Math.random() * 6);
@@ -105,7 +118,10 @@ export function createEffectsSystem(scene, terrain) {
       ent.f1.rotation.y += dt * 1.5;
       ent.f2.rotation.y -= dt * 2.2;
 
-      for (const sm of ent.smokes) {
+      const visibleSmokes = particleDensity === 'Low' ? 2 : (particleDensity === 'Medium' ? 4 : 6);
+      ent.smokes.forEach((sm, idx) => {
+        sm.visible = idx < visibleSmokes;
+        if (!sm.visible) return;
         sm.userData.phase = (sm.userData.phase + dt * 0.14) % 1;
         const ph = sm.userData.phase;
         sm.position.set(
@@ -116,7 +132,7 @@ export function createEffectsSystem(scene, terrain) {
         const s = (1.1 + ph * 3.4) * (0.7 + ent.intensity * 0.8);
         sm.scale.setScalar(s);
         sm.material.opacity = (1 - ph) * 0.62;
-      }
+      });
     }
 
     for (let i = transientFx.length - 1; i >= 0; i--) {
@@ -141,6 +157,8 @@ export function createEffectsSystem(scene, terrain) {
     syncFires,
     spawnWaterSpray,
     spawnFlareBurst,
+    setParticleDensity,
+    clearAll,
     update
   };
 }

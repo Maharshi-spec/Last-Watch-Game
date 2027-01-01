@@ -37,7 +37,8 @@ export function createValleyController(world, camera, options = {}) {
   const WATER_LEVEL = terrain.WATER_LEVEL;
   const culler = options.culler || null;
   const pixelController = options.pixelController || null;
-  const maxRenderDist = options.maxRenderDist ?? 1950;
+  let maxRenderDist = options.maxRenderDist ?? 1950;
+  let foliageDetail = 'High'; // 'Low' | 'Medium' | 'High'
   const rendererRef = options.renderer || null;
   const connection = options.connection || null;
   const monsterManager = options.monsterManager || null;
@@ -51,6 +52,40 @@ export function createValleyController(world, camera, options = {}) {
   const onOpenJournal = options.onOpenJournal || (() => onToast("Warden's Journal (Day 14): \"Keep the porch lantern lit after dusk.\""));
   const onOpenMap = options.onOpenMap || (() => onToast('Sector 4 Map: South Reach Relay active, Azimuth 284° W.'));
   const onCycleTime = options.onCycleTime || (() => {});
+  const onAudioEvent = options.onAudioEvent || (() => {});
+
+  let keybinds = {
+    moveForward: 'KeyW',
+    moveBackward: 'KeyS',
+    moveLeft: 'KeyA',
+    moveRight: 'KeyD',
+    sprint: 'ShiftLeft',
+    jump: 'Space',
+    interact: 'KeyE',
+    sitOrDive: 'KeyC',
+    throwFlare: 'KeyQ'
+  };
+  let stepAcc = 0;
+
+  function isActionHeld(action) {
+    const code = keybinds[action];
+    if (code && keys[code]) return true;
+    // Allow either Shift key to trigger sprint when bound to ShiftLeft/ShiftRight
+    if (action === 'sprint' && (code === 'ShiftLeft' || code === 'ShiftRight')) {
+      return Boolean(keys.ShiftLeft || keys.ShiftRight);
+    }
+    return false;
+  }
+
+  function setKeybinds(next) {
+    if (next && typeof next === 'object') keybinds = { ...keybinds, ...next };
+  }
+  function setMaxRenderDist(d) {
+    if (Number.isFinite(d) && d >= 400) maxRenderDist = d;
+  }
+  function setFoliageDetail(level) {
+    foliageDetail = (level === 'Low' || level === 'Medium' || level === 'High') ? level : 'High';
+  }
 
   let flaresLeft = 2;
   let justFired = false;
@@ -407,6 +442,7 @@ export function createValleyController(world, camera, options = {}) {
     const fired = carbineAnim.fire();
     if (!fired) return false;
     justFired = true;
+    onAudioEvent('gunshot');
 
     // Server-authoritative combat: send aim origin & direction ONLY (never hitMonsterId / damage / isFinale!)
     _ndc.set(ndcX, ndcY);
@@ -430,6 +466,7 @@ export function createValleyController(world, camera, options = {}) {
   function sprayWater() {
     if (!entered) return;
     if (viewmodel) viewmodel.triggerDip(0.55);
+    onAudioEvent('water');
     camera.getWorldDirection(_flyDir);
     const origin = camera.position.clone().addScaledVector(_flyDir, 1.2);
     origin.y -= 0.2;
@@ -447,6 +484,7 @@ export function createValleyController(world, camera, options = {}) {
     }
     flaresLeft--;
     if (viewmodel) viewmodel.triggerDip(0.55);
+    onAudioEvent('flare');
     camera.getWorldDirection(_flyDir);
     const targetWorld = camera.position.clone().addScaledVector(_flyDir, 10.0);
     const { X, Y } = worldToMap(targetWorld.x, targetWorld.z);
@@ -571,17 +609,17 @@ export function createValleyController(world, camera, options = {}) {
     } else if (!isModalOpen) {
       _fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       _rgt.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-      const mx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-      const mz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+      const mx = (isActionHeld('moveRight') ? 1 : 0) - (isActionHeld('moveLeft') ? 1 : 0);
+      const mz = (isActionHeld('moveForward') ? 1 : 0) - (isActionHeld('moveBackward') ? 1 : 0);
 
       if (sittingRock) {
         player.pos.set(sittingRock.x, sittingRock.topY + 1.05, sittingRock.z);
         player.vel.set(0, 0, 0);
       } else if (flyMode) {
-        const spd = (keys.ShiftLeft || keys.ShiftRight) ? 95 : 36;
+        const spd = isActionHeld('sprint') ? 95 : 36;
         _flyDir.set(0, 0, 0).addScaledVector(_fwd, mz).addScaledVector(_rgt, mx);
-        if (keys.Space || keys.KeyE) _flyDir.y += 1;
-        if (keys.KeyQ || keys.KeyC) _flyDir.y -= 1;
+        if (isActionHeld('jump') || isActionHeld('interact')) _flyDir.y += 1;
+        if (isActionHeld('throwFlare') || isActionHeld('sitOrDive')) _flyDir.y -= 1;
         if (_flyDir.lengthSq() > 0) _flyDir.normalize();
         player.pos.addScaledVector(_flyDir, spd * dt);
         player.pos.x = Math.max(-MAP_W * 0.48, Math.min(MAP_W * 0.48, player.pos.x));
@@ -590,7 +628,7 @@ export function createValleyController(world, camera, options = {}) {
         if (player.pos.y < gY) player.pos.y = gY;
       } else {
         const inWater = isWaterAtWorld(player.pos.x, player.pos.z);
-        const sprint = keys.ShiftLeft || keys.ShiftRight;
+        const sprint = isActionHeld('sprint');
         const speed = inWater ? 6.2 : (sprint ? 16.5 : 8.8);
         _flyDir.set(0, 0, 0).addScaledVector(_fwd, mz).addScaledVector(_rgt, mx);
         if (_flyDir.lengthSq() > 0) _flyDir.normalize();
@@ -603,17 +641,29 @@ export function createValleyController(world, camera, options = {}) {
         player.pos.x = Math.max(-MAP_W * 0.48, Math.min(MAP_W * 0.48, resolved.x));
         player.pos.z = Math.max(-MAP_H * 0.48, Math.min(MAP_H * 0.48, resolved.z));
 
+        // Footstep cadence sound trigger while moving on solid ground
+        if (player.onGround && !inWater && (mx !== 0 || mz !== 0)) {
+          stepAcc += dt;
+          const interval = sprint ? 0.30 : 0.48;
+          if (stepAcc >= interval) {
+            stepAcc = 0;
+            onAudioEvent('footstep', sprint);
+          }
+        } else {
+          stepAcc = 0.25;
+        }
+
         // Fixed-step vertical gravity/swimming integration (identical jump height across 30/60/144 Hz)
         physAcc += Math.min(dt, 0.05);
         while (physAcc >= PHYS_STEP) {
           physAcc -= PHYS_STEP;
           if (inWater && (player.pos.y - player.eyeHeight) < WATER_LEVEL - 0.35) {
-            if (keys.Space) player.vel.y = 4.4;
-            else if (keys.KeyC) player.vel.y = -4.2;
+            if (isActionHeld('jump')) player.vel.y = 4.4;
+            else if (isActionHeld('sitOrDive')) player.vel.y = -4.2;
             else player.vel.y = Math.max(-2.2, player.vel.y - 5.2 * PHYS_STEP);
             player.onGround = false;
           } else {
-            if (keys.Space && player.onGround) {
+            if (isActionHeld('jump') && player.onGround) {
               player.vel.y = 8.4;
               player.onGround = false;
             }
@@ -665,10 +715,15 @@ export function createValleyController(world, camera, options = {}) {
 
     skySystem.update(elapsed, camera.position);
     grass.update(camera.position, player.pos.y - player.eyeHeight);
+    if (foliageDetail === 'Low') {
+      grass.grassMesh.visible = false;
+    } else if (foliageDetail === 'Medium') {
+      grass.grassMesh.visible = (camera.position.y - (player.pos.y - player.eyeHeight)) < 55;
+    }
 
     if (viewmodel) {
-      const moving = entered && !isModalOpen && (keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD);
-      const sprinting = Boolean(keys.ShiftLeft || keys.ShiftRight);
+      const moving = entered && !isModalOpen && (isActionHeld('moveForward') || isActionHeld('moveBackward') || isActionHeld('moveLeft') || isActionHeld('moveRight'));
+      const sprinting = isActionHeld('sprint');
       viewmodel.setVisible(entered && !isModalOpen);
       viewmodel.syncLighting(
         skySystem.dirLight?.color?.getHex?.(),
@@ -704,8 +759,8 @@ export function createValleyController(world, camera, options = {}) {
         if (netSyncAcc >= 0.05) {
           netSyncAcc = 0;
           const { X, Y } = worldToMap(player.pos.x, player.pos.z);
-          const moving = keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
-          const sprint = keys.ShiftLeft || keys.ShiftRight;
+          const moving = isActionHeld('moveForward') || isActionHeld('moveBackward') || isActionHeld('moveLeft') || isActionHeld('moveRight');
+          const sprint = isActionHeld('sprint');
           connection.sendPlayerState({
             X: Math.round(X * 100) / 100,
             Y: Math.round(Y * 100) / 100,
@@ -778,6 +833,20 @@ export function createValleyController(world, camera, options = {}) {
     };
   }
 
+  function resetForLobby() {
+    entered = false;
+    flyMode = false;
+    sittingRock = null;
+    climbedRock = null;
+    flaresLeft = 2;
+    justFired = false;
+    for (const k of Object.keys(keys)) keys[k] = false;
+    if (viewmodel) viewmodel.setVisible(false);
+    if (firstSpot) {
+      jumpToMapCoords(firstSpot.X, firstSpot.Y, firstSpot.yaw, firstSpot.pitch, firstSpot.onTower);
+    }
+  }
+
   return {
     player,
     keys,
@@ -786,6 +855,10 @@ export function createValleyController(world, camera, options = {}) {
     get flyMode() { return flyMode; },
     get autoBiomeMood() { return autoBiomeMood; },
     setAutoBiomeMood: v => { autoBiomeMood = Boolean(v); },
+    setKeybinds,
+    setMaxRenderDist,
+    setFoliageDetail,
+    resetForLobby,
     jumpToMapCoords,
     teleportScenic,
     interactAtCrosshair,

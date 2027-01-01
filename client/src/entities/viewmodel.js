@@ -132,6 +132,8 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
   let dipCurrent = 0;
   let downedCurrent = 0;
   let visible = false;
+  let enableSway = true;
+  let enableLookLag = true;
 
   function setRoleColor(hex) {
     try {
@@ -159,6 +161,11 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
     if (skyHemiInt !== undefined) hemi.intensity = Math.max(0.75, Math.min(1.5, skyHemiInt * 1.15));
   }
 
+  function setMotionOptions({ weaponSway, viewmodelLag } = {}) {
+    if (weaponSway !== undefined) enableSway = Boolean(weaponSway);
+    if (viewmodelLag !== undefined) enableLookLag = Boolean(viewmodelLag);
+  }
+
   function update(dt, elapsed, { yaw = 0, pitch = 0, moving = false, sprinting = false, downed = false } = {}) {
     if (!visible) return null;
 
@@ -170,8 +177,8 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
     prevYaw = yaw;
     prevPitch = pitch;
 
-    const lagTargetX = THREE.MathUtils.clamp(-dyaw * 0.55, -0.045, 0.045);
-    const lagTargetY = THREE.MathUtils.clamp(dpitch * 0.45, -0.035, 0.035);
+    const lagTargetX = enableLookLag ? THREE.MathUtils.clamp(-dyaw * 0.55, -0.045, 0.045) : 0;
+    const lagTargetY = enableLookLag ? THREE.MathUtils.clamp(dpitch * 0.45, -0.035, 0.035) : 0;
     const k = 1 - Math.exp(-10 * Math.min(dt, 0.1));
     swayX += (lagTargetX - swayX) * k;
     swayY += (lagTargetY - swayY) * k;
@@ -179,8 +186,8 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
     // Walk/sprint bob & idle breathing
     const bobSpeed = moving ? (sprinting ? 13.5 : 8.8) : 1.7;
     bobPhase += dt * bobSpeed;
-    const bobAmpX = moving ? (sprinting ? 0.018 : 0.010) : 0.0025;
-    const bobAmpY = moving ? (sprinting ? 0.022 : 0.012) : 0.003;
+    const bobAmpX = enableSway ? (moving ? (sprinting ? 0.018 : 0.010) : 0.0025) : 0;
+    const bobAmpY = enableSway ? (moving ? (sprinting ? 0.022 : 0.012) : 0.003) : 0;
     const bobX = Math.sin(bobPhase) * bobAmpX;
     const bobY = Math.abs(Math.cos(bobPhase)) * bobAmpY;
 
@@ -194,7 +201,7 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
     downedCurrent += (downTarget - downedCurrent) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
 
     // Sprint cant
-    const sprintCant = (moving && sprinting) ? 0.16 : 0;
+    const sprintCant = (enableSway && moving && sprinting) ? 0.16 : 0;
 
     // Update carbine bolt/recoil/reload animation
     const off = carbineAnim ? carbineAnim.update(dt) : null;
@@ -239,6 +246,7 @@ export function createFirstPersonViewmodel(carbine, carbineAnim) {
     setRoleColor,
     setVisible,
     isVisible: () => visible,
+    setMotionOptions,
     triggerDip,
     syncLighting,
     update,

@@ -119,11 +119,17 @@ export function createMonsterManager(scene, terrain) {
     }
   }
 
+  function clearAll() {
+    for (const ent of active.values()) root.remove(ent.wrapper);
+    active.clear();
+  }
+
   return {
     root,
     active,
     syncSnapshot,
     resetSmoothing,
+    clearAll,
     update
   };
 }
