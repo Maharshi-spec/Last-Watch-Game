@@ -240,12 +240,22 @@ export function createRanger() {
     .filter(m => m.userData.group !== 'item')
     .reduce((s, m) => s + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0);
 
+  function setRoleColor(hex) {
+    if (!mats[ROLE_COLOR]) return;
+    try {
+      mats[ROLE_COLOR].color.set(hex ?? ROLE_COLOR);
+    } catch {
+      mats[ROLE_COLOR].color.setHex(ROLE_COLOR);
+    }
+  }
+
   return {
     root: warden,
     rig: { hips, spine, head, arms, legs, tools: { rifle, mag, flash, axe, hose, crate, water } },
     materials: mats,
     lines,
     body,
-    triangleCount
+    triangleCount,
+    setRoleColor
   };
 }

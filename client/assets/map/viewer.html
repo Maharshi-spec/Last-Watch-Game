@@ -359,16 +359,18 @@
 
   <div id="underwater-overlay"></div>
   <div id="toast"></div>
+  <div id="net-debug" style="display:none;position:fixed;left:14px;top:92px;z-index:45;background:rgba(14,16,18,0.86);border:1px solid rgba(114,226,148,0.45);border-radius:8px;padding:8px 10px;font:11px/1.45 'JetBrains Mono',monospace;color:#bff5cc;pointer-events:none;min-width:190px;"></div>
 
   <script type="module">
     import * as THREE from 'three';
     import { createAdaptiveRenderer, createAdaptivePixelController, createViewCuller } from '../../src/systems/camera.js';
     import { createGameConnection } from '../../src/net/connection.js';
     import { createMonsterManager } from '../../src/entities/monster.js';
-    import { createRemotePlayerManager, WARDEN_ROLES } from '../../src/entities/player.js';
+    import { createRemotePlayerManager, WARDEN_ROLES, resolveRole } from '../../src/entities/player.js';
     import { createEffectsSystem } from '../../src/systems/effects.js';
     import { createCarbine } from '../weapons/carbine/carbine.model.js';
     import { createCarbineAnimator } from '../weapons/carbine/carbine.anim.js';
+    import { createFirstPersonViewmodel } from '../../src/entities/viewmodel.js';
     import { createValleyWorld } from './map.model.js';
     import { createValleyController } from './map.anim.js';
 
@@ -379,6 +381,7 @@
       antialias: true,
       shadows: true
     });
+    renderer.autoClear = false;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -421,16 +424,65 @@
     const carbine = createCarbine();
     const carbineAnim = createCarbineAnimator(carbine, {
       effectsParent: scene,
+      getWorldRay: () => {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        return { origin: camera.position.clone(), dir };
+      },
       onToast: showToast,
       onHudUpdate: st => {
         document.getElementById('hud-ammo').textContent = st.isReloading ? 'RELOAD...' : `${st.mag} / ${st.spare}`;
       }
     });
+    const viewmodel = createFirstPersonViewmodel(carbine, carbineAnim);
 
     let selectedRole = WARDEN_ROLES[0];
     let selectedSpawn = { X: 642, Y: 405, label: 'Pine Overlook Trail' };
     let spawnMode = 'group';
     let localHp = 100;
+    let roleButtons = [];
+
+    function syncRoleUI(summary = null) {
+      const players = summary?.players || [];
+      const me = players.find(p => p.id && p.id === connection.playerId);
+      if (me?.role) {
+        const matched = resolveRole(me.role);
+        selectedRole = matched;
+        viewmodel.setRoleColor(matched.hex);
+      }
+      roleButtons.forEach(({ btn, role }) => {
+        btn.disabled = false;
+        btn.classList.toggle('active', selectedRole.id === role.id);
+        const others = players.filter(p => p.role && p.role.toLowerCase() === role.id.toLowerCase() && (!p.id || p.id !== connection.playerId) && p.connected !== false);
+        const badge = others.length ? ` (${others.map(o => String(o.name || 'W').slice(0, 6)).join(', ')})` : '';
+        btn.innerHTML = `<span class="role-dot" style="background:${role.color}"></span>${role.id}${badge ? `<span style="opacity:0.72;font-size:9px;">${badge}</span>` : ''}`;
+      });
+    }
+
+    // Unified entry path called identically for Host AND Clients (1..6, late joiners, refresh reconnectors)
+    function enterValleyMatch(msg = {}) {
+      if (msg.profile?.role) {
+        const matched = resolveRole(msg.profile.role);
+        selectedRole = matched;
+      }
+      if (msg.profile?.name) {
+        const nameInput = document.getElementById('player-name');
+        if (nameInput) nameInput.value = msg.profile.name;
+      }
+      viewmodel.setRoleColor(selectedRole.hex);
+
+      const sp = msg.playerSpawn || ((msg.spawnMode === 'group' && msg.groupSpawn) ? msg.groupSpawn : selectedSpawn);
+      if (msg.code) {
+        document.getElementById('room-code-badge').textContent = msg.code;
+        document.getElementById('hud-code').textContent = msg.code;
+      }
+      controller.jumpToMapCoords(sp.X, sp.Y, 0, -0.02, Boolean(sp.onTower), `Deployed as ${selectedRole.id}: ${sp.label || 'Valley'}`);
+      controller.entered = true;
+      viewmodel.setVisible(true);
+      document.getElementById('intro-overlay').classList.add('hidden');
+      document.getElementById('hud').classList.add('visible');
+      renderer.domElement.requestPointerLock?.();
+    }
 
     const connection = createGameConnection(world.mapData, {
       onConnectionChange: ok => {
@@ -440,6 +492,7 @@
       onRoomJoined: msg => {
         document.getElementById('room-code-badge').textContent = msg.code;
         document.getElementById('hud-code').textContent = msg.code;
+        syncRoleUI(msg.summary);
         showToast(`Joined World ${msg.code}`);
       },
       onRoomUpdate: msg => {
@@ -452,16 +505,10 @@
           selectedSpawn = msg.groupSpawn;
           drawLobbySpawnMap();
         }
+        syncRoleUI(msg.summary);
       },
       onError: err => showToast(err),
-      onMatchStarted: msg => {
-        const sp = (msg.spawnMode === 'group' && msg.groupSpawn) ? msg.groupSpawn : selectedSpawn;
-        controller.jumpToMapCoords(sp.X, sp.Y, 0, -0.02, Boolean(sp.onTower), `Deployed: ${sp.label || 'Valley'}`);
-        controller.entered = true;
-        document.getElementById('intro-overlay').classList.add('hidden');
-        document.getElementById('hud').classList.add('visible');
-        renderer.domElement.requestPointerLock?.();
-      },
+      onMatchStarted: msg => enterValleyMatch(msg),
       onWorldEvent: handleWorldEvent,
       onWorldState: snap => {
         monsterManager.syncSnapshot(snap.monsters || []);
@@ -472,12 +519,26 @@
         if (me) {
           localHp = me.hp;
           document.getElementById('hud-hp').textContent = Math.round(localHp);
+          if (me.role) {
+            const matched = resolveRole(me.role);
+            if (matched.id !== selectedRole.id) {
+              selectedRole = matched;
+              viewmodel.setRoleColor(matched.hex);
+            }
+          }
         }
         for (const ev of (snap.events || [])) handleWorldEvent(ev);
       }
     });
 
+    const seenEventIds = new Set();
     function handleWorldEvent(ev) {
+      if (!ev) return;
+      if (ev.eventId !== undefined) {
+        if (seenEventIds.has(ev.eventId)) return;
+        seenEventIds.add(ev.eventId);
+        if (seenEventIds.size > 300) seenEventIds.clear();
+      }
       if (ev.type === 'toast') showToast(ev.text);
       else if (ev.type === 'monster_hit') {
         if (ev.immune) showToast('Ash King is immune until finale! Use a Flare (Q) to drive it back!');
@@ -485,12 +546,20 @@
       } else if (ev.type === 'player_hit' && ev.playerId === connection.playerId) {
         localHp = ev.hp;
         document.getElementById('hud-hp').textContent = Math.round(localHp);
-        showToast(`Hit by ${ev.by}! HP: ${Math.round(localHp)}`);
+        if (localHp <= 0) showToast(`DOWNED by ${ev.by}! ${ev.downedTimer || 30}s to recover/revive!`);
+        else showToast(`Hit by ${ev.by}! HP: ${Math.round(localHp)}`);
       } else if (ev.type === 'flare_fx') {
         const w = world.mapToWorld(ev.X, ev.Y);
         effectsSystem.spawnFlareBurst(new THREE.Vector3(w.x, ev.y || 14, w.z));
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        remotePlayers.resetSmoothing?.();
+        monsterManager.resetSmoothing?.();
+      }
+    });
 
     const controller = createValleyController(world, camera, {
       culler,
@@ -502,6 +571,8 @@
       remotePlayers,
       carbine,
       carbineAnim,
+      viewmodel,
+      getLocalHp: () => localHp,
       maxRenderDist: profile.maxRenderDist,
       onToast: showToast,
       onOpenJournal: () => {
@@ -628,6 +699,15 @@
         ctx.textAlign = 'center'; ctx.fillText(String(p.id), px, py + 3.5); ctx.textAlign = 'left';
       });
 
+      // Remote teammate dots/arrows on tactical map
+      for (const rm of (remotePlayers.getMapMarkers?.() || [])) {
+        ctx.save(); ctx.translate(sx(rm.X), sy(rm.Y)); ctx.rotate(-(rm.yaw || 0));
+        ctx.fillStyle = rm.downed ? '#ff4433' : (rm.color || '#6ad386');
+        ctx.strokeStyle = '#181210'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(4.5, 4.5); ctx.lineTo(0, 2); ctx.lineTo(-4.5, 4.5);
+        ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+
       const { X, Y } = world.worldToMap(controller.player.pos.x, controller.player.pos.z);
       ctx.save(); ctx.translate(sx(X), sy(Y)); ctx.rotate(-controller.player.yaw);
       ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#181210'; ctx.lineWidth = 1.6;
@@ -644,8 +724,9 @@
       }
     }
 
-    // Lobby & Spawn Picker UI
+    // Lobby & Spawn Picker UI (all 6 role buttons stay enabled for Host AND every Client!)
     const roleRow = document.getElementById('role-row');
+    roleButtons = [];
     WARDEN_ROLES.forEach((r, idx) => {
       const b = document.createElement('button');
       b.className = 'lobby-btn' + (idx === 0 ? ' active' : '');
@@ -654,10 +735,26 @@
       b.innerHTML = `<span class="role-dot" style="background:${r.color}"></span>${r.id}`;
       b.onclick = () => {
         selectedRole = r;
-        carbine.setStripeColor(r.hex);
-        roleRow.querySelectorAll('button').forEach((x, j) => x.classList.toggle('active', j === idx));
+        viewmodel.setRoleColor(r.hex);
+        syncRoleUI(connection.roomSummary);
+        connection.setRole(r.id, r.color);
       };
       roleRow.appendChild(b);
+      roleButtons.push({ btn: b, role: r });
+    });
+
+    const playerNameInput = document.getElementById('player-name');
+    let nameSyncTimer = null;
+    playerNameInput.addEventListener('input', () => {
+      clearTimeout(nameSyncTimer);
+      nameSyncTimer = setTimeout(() => {
+        const clean = playerNameInput.value.trim();
+        if (clean) connection.updateProfile({ name: clean });
+      }, 220);
+    });
+    playerNameInput.addEventListener('change', () => {
+      const clean = playerNameInput.value.trim() || 'Warden';
+      connection.updateProfile({ name: clean });
     });
 
     const spawnPresetEl = document.getElementById('spawn-preset');
@@ -788,6 +885,12 @@
     document.getElementById('enter-btn').addEventListener('click', () => {
       if (connection.roomCode === 'SOLO') {
         connection.createRoom(getProfile(), spawnMode, selectedSpawn);
+        connection.startMatch();
+        return;
+      }
+      if (!connection.isHost) {
+        showToast('Waiting for the room Host to start the match...');
+        return;
       }
       connection.startMatch();
     });
@@ -862,7 +965,15 @@
     });
 
     let uiHidden = false;
+    let netDebugOpen = false;
+    const netDebugEl = document.getElementById('net-debug');
     addEventListener('keydown', (e) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        netDebugOpen = !netDebugOpen;
+        netDebugEl.style.display = netDebugOpen ? 'block' : 'none';
+        return;
+      }
       controller.keys[e.code] = true;
       if (!controller.entered) return;
       if (e.code === 'Escape' && journalModal.classList.contains('open')) { journalModal.classList.remove('open'); return; }
@@ -891,6 +1002,7 @@
     addEventListener('resize', () => {
       camera.aspect = innerWidth / innerHeight;
       camera.updateProjectionMatrix();
+      viewmodel.resize(innerWidth, innerHeight);
       renderer.setSize(innerWidth, innerHeight);
     });
 
@@ -916,7 +1028,9 @@
 
       const modalOpen = mapModal.style.display === 'flex' || journalModal.classList.contains('open');
       const stats = controller.update(dt, elapsed, modalOpen, currentFps);
+      renderer.clear();
       renderer.render(scene, camera);
+      viewmodel.render(renderer);
 
       document.getElementById('underwater-overlay').classList.toggle('active', Boolean(stats.isUnderwater));
       document.getElementById('hud-flares').textContent = stats.flaresLeft ?? 2;
@@ -932,9 +1046,28 @@
 
       if (elapsed - lastHudUpdate > 0.22) {
         lastHudUpdate = elapsed;
+
         const { X, Y } = world.worldToMap(controller.player.pos.x, controller.player.pos.z);
         locNameEl.textContent = world.getZoneName(X, Y);
         locMetaEl.textContent = `X: ${Math.round(X)}m Y: ${Math.round(Y)}m • Alt: ${Math.round(camera.position.y)}m • ${currentFps} FPS • DPR ${stats.pixelRatio.toFixed(2)} • ${profile.mode.toUpperCase()}`;
+        if (netDebugOpen && connection.getDebugStats) {
+          const d = connection.getDebugStats();
+          const rInfo = remotePlayers.getDebugInfo(controller.player.pos);
+          const expectedRemotes = Math.max(0, d.players - 1);
+          const vmVis = viewmodel.isVisible() ? 'YES' : 'NO';
+          const mateLines = (rInfo.teammates && rInfo.teammates.length)
+            ? rInfo.teammates.slice(0, 5).map(t => `• ${t.name} (${t.role}) ${t.dist}m`).join('<br>')
+            : '• none';
+          netDebugEl.innerHTML =
+            `Role: ${d.mode} | Self ID: ${String(connection.playerId || '-').slice(0, 6)}<br>` +
+            `My Role: ${selectedRole.id} | VM Visible: ${vmVis}<br>` +
+            `Room: ${d.roomCode} | Players: ${d.players}/${d.maxPlayers}<br>` +
+            `Remote Rendered: ${rInfo.renderedCount}/${expectedRemotes}<br>` +
+            `${mateLines}<br>` +
+            `RTT: ${d.rttMs} ms | Snap: ${d.snapHz} Hz<br>` +
+            `In/Out: ${d.inKbps} / ${d.outKbps} KB/s<br>` +
+            `Fires/Mon: ${d.fires} / ${d.monsters}`;
+        }
       }
     }
     animate();

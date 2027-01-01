@@ -71,11 +71,21 @@ export function createCarbineAnimator(carbine, options = {}) {
 
   function spawnYellowBullet() {
     const parent = getFxParent();
-    gunRoot.updateMatrixWorld(true);
-    const muzzleWorld = new THREE.Vector3(0.51, 0.040, 0).applyMatrix4(gunRoot.matrixWorld);
-    const q = new THREE.Quaternion();
-    gunRoot.getWorldQuaternion(q);
-    const dirWorld = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
+    let muzzleWorld;
+    let dirWorld;
+    let q = new THREE.Quaternion();
+    if (options.getWorldRay) {
+      const wr = options.getWorldRay();
+      dirWorld = wr.dir.clone().normalize();
+      muzzleWorld = wr.origin.clone().addScaledVector(dirWorld, 0.72);
+      muzzleWorld.y -= 0.14;
+      q.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dirWorld);
+    } else {
+      gunRoot.updateMatrixWorld(true);
+      muzzleWorld = new THREE.Vector3(0.51, 0.040, 0).applyMatrix4(gunRoot.matrixWorld);
+      gunRoot.getWorldQuaternion(q);
+      dirWorld = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();
+    }
 
     const g = new THREE.Group();
     g.position.copy(muzzleWorld);

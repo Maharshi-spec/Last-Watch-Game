@@ -277,6 +277,10 @@ export function createCarbine(options = {}) {
     }
   });
 
+  function setStripeColor(hex) {
+    MAT.stripe.color.set(hex);
+  }
+
   return {
     root: gunAnchor,
     recoilGroup: gunRecoil,
@@ -292,6 +296,7 @@ export function createCarbine(options = {}) {
       cylHomePos: CYL_HOME_POS
     },
     materials: MAT,
-    triangleCount: Math.round(gunTris)
+    triangleCount: Math.round(gunTris),
+    setStripeColor
   };
 }

@@ -3,13 +3,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
 import { createLobbyManager } from './rooms/lobby.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../..');
+const CLIENT_DIR = path.resolve(ROOT_DIR, 'client');
+const SHARED_DIR = path.resolve(ROOT_DIR, 'shared');
 const PORT = Number(process.env.PORT || 3000);
+const MAX_PAYLOAD_BYTES = 16384;
 
-const mapData = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'shared/map.json'), 'utf8'));
+const mapData = JSON.parse(fs.readFileSync(path.join(SHARED_DIR, 'map.json'), 'utf8'));
 const lobby = createLobbyManager(mapData, PORT);
 
 const MIME = {
@@ -26,122 +30,126 @@ const MIME = {
 const clients = new Map();
 let nextClientId = 1;
 
-function encodeWsFrame(str) {
-  const payload = Buffer.from(str, 'utf8');
-  const len = payload.length;
-  let header;
-  if (len < 126) {
-    header = Buffer.alloc(2);
-    header[0] = 0x81;
-    header[1] = len;
-  } else if (len < 65536) {
-    header = Buffer.alloc(4);
-    header[0] = 0x81;
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x81;
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(len), 2);
-  }
-  return Buffer.concat([header, payload]);
-}
-
 function sendTo(clientId, obj) {
   const c = clients.get(clientId);
-  if (!c || c.socket.destroyed) return;
+  if (!c || c.ws.readyState !== WebSocket.OPEN) return;
   try {
-    c.socket.write(encodeWsFrame(JSON.stringify(obj)));
-  } catch {
-    // Ignore closed socket
+    c.ws.send(JSON.stringify(obj));
+  } catch (err) {
+    console.warn(`[NET] Failed sending to ${clientId}:`, err.message);
   }
 }
 
-function decodeWsFrames(client) {
-  const buf = client.buffer;
-  let offset = 0;
-  const messages = [];
-
-  while (offset + 2 <= buf.length) {
-    const b0 = buf[offset];
-    const b1 = buf[offset + 1];
-    const opcode = b0 & 0x0f;
-    const masked = (b1 & 0x80) !== 0;
-    let payloadLen = b1 & 0x7f;
-    let headerLen = 2;
-
-    if (payloadLen === 126) {
-      if (offset + 4 > buf.length) break;
-      payloadLen = buf.readUInt16BE(offset + 2);
-      headerLen = 4;
-    } else if (payloadLen === 127) {
-      if (offset + 10 > buf.length) break;
-      payloadLen = Number(buf.readBigUInt64BE(offset + 2));
-      headerLen = 10;
-    }
-
-    const maskLen = masked ? 4 : 0;
-    if (offset + headerLen + maskLen + payloadLen > buf.length) break;
-
-    const payloadStart = offset + headerLen + maskLen;
-    const data = Buffer.allocUnsafe(payloadLen);
-    if (masked) {
-      const mask = buf.subarray(offset + headerLen, payloadStart);
-      for (let i = 0; i < payloadLen; i++) {
-        data[i] = buf[payloadStart + i] ^ mask[i % 4];
-      }
-    } else {
-      buf.copy(data, 0, payloadStart, payloadStart + payloadLen);
-    }
-
-    offset = payloadStart + payloadLen;
-
-    if (opcode === 0x8) {
-      client.socket.end();
-      break;
-    } else if (opcode === 0x9) {
-      const pong = Buffer.alloc(2);
-      pong[0] = 0x8a;
-      pong[1] = 0;
-      client.socket.write(pong);
-    } else if (opcode === 0x1 || opcode === 0x0) {
-      messages.push(data.toString('utf8'));
-    }
-  }
-
-  client.buffer = buf.subarray(offset);
-  return messages;
+function allowMessageRate(client) {
+  const now = Date.now();
+  const elapsed = (now - client.lastRateMs) / 1000;
+  client.lastRateMs = now;
+  client.rateTokens = Math.min(90, client.rateTokens + elapsed * 60);
+  if (client.rateTokens < 1) return false;
+  client.rateTokens -= 1;
+  return true;
 }
 
-function handleWsMessage(client, raw) {
+function handleWsMessage(client, rawText) {
+  if (!allowMessageRate(client)) {
+    console.warn(`[NET] Rate limit hit for ${client.id}`);
+    return;
+  }
+  if (rawText.length > MAX_PAYLOAD_BYTES) {
+    console.warn(`[NET] Dropped oversized payload (${rawText.length}B) from ${client.id}`);
+    return;
+  }
+
   let msg;
   try {
-    msg = JSON.parse(raw);
-  } catch {
+    msg = JSON.parse(rawText);
+  } catch (err) {
+    console.warn(`[NET] Invalid JSON from ${client.id}:`, err.message);
+    return;
+  }
+  if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
+    console.warn(`[NET] Rejected malformed message from ${client.id}`);
     return;
   }
 
   const room = client.roomCode ? lobby.getRoom(client.roomCode) : null;
 
   switch (msg.type) {
+    case 'hello': {
+      // Attempt sessionToken reconnect within 60s grace window
+      if (typeof msg.sessionToken === 'string' && msg.sessionToken.length >= 12 && msg.sessionToken.length <= 64) {
+        const prevRoom = lobby.lookupRoomByToken(msg.sessionToken);
+        if (prevRoom && prevRoom.hasReconnectSlot(msg.sessionToken)) {
+          client.sessionToken = msg.sessionToken;
+          client.roomCode = prevRoom.code;
+          prevRoom.addOrReconnectPlayer(client, {});
+          lobby.registerToken(client.sessionToken, prevRoom.code);
+          sendTo(client.id, {
+            type: 'welcome',
+            playerId: client.id,
+            sessionToken: client.sessionToken,
+            reconnectedRoom: prevRoom.code,
+            isHost: prevRoom.hostId === client.id,
+            ...lobby.getLanListing()
+          });
+          prevRoom.broadcast(sendTo, {
+            type: 'room_update',
+            spawnMode: prevRoom.spawnMode,
+            groupSpawn: prevRoom.groupSpawn,
+            hostId: prevRoom.hostId,
+            summary: prevRoom.getSummary(lobby.getPrimaryLanUrl())
+          });
+          if (prevRoom.started) {
+            const p = prevRoom.players.get(client.id);
+            sendTo(client.id, {
+              type: 'match_started',
+              code: prevRoom.code,
+              spawnMode: prevRoom.spawnMode,
+              groupSpawn: prevRoom.groupSpawn,
+              playerSpawn: prevRoom.getSpawnForPlayer(client.id),
+              profile: p ? { name: p.name, role: p.role, color: p.color } : undefined,
+              reconnected: true
+            });
+            sendTo(client.id, prevRoom.buildWorldState(false));
+          }
+          return;
+        }
+      }
+      sendTo(client.id, {
+        type: 'welcome',
+        playerId: client.id,
+        sessionToken: client.sessionToken,
+        ...lobby.getLanListing()
+      });
+      break;
+    }
+
     case 'list_lan':
       sendTo(client.id, { type: 'lan_rooms', ...lobby.getLanListing() });
       break;
 
+    case 'ping':
+      sendTo(client.id, { type: 'pong', clientTs: Number(msg.clientTs) || 0, serverTs: Date.now() });
+      break;
+
     case 'create_room': {
-      if (room) room.removePlayer(client.id);
+      if (room) {
+        room.removePlayer(client.id);
+        room.broadcast(sendTo, { type: 'room_update', hostId: room.hostId, summary: room.getSummary(lobby.getPrimaryLanUrl()) });
+      }
       const created = lobby.createRoom({
         hostId: client.id,
-        spawnMode: msg.spawnMode || 'group',
+        spawnMode: msg.spawnMode === 'individual' ? 'individual' : 'group',
         groupSpawn: msg.groupSpawn || null
       });
       client.roomCode = created.code;
-      created.addPlayer(client, msg.profile || {});
+      created.addOrReconnectPlayer(client, msg.profile || {});
+      lobby.registerToken(client.sessionToken, created.code);
       sendTo(client.id, {
         type: 'room_joined',
         code: created.code,
         playerId: client.id,
+        sessionToken: client.sessionToken,
         isHost: true,
         spawnMode: created.spawnMode,
         groupSpawn: created.groupSpawn,
@@ -152,41 +160,111 @@ function handleWsMessage(client, raw) {
 
     case 'join_room': {
       const target = lobby.getRoom(msg.code);
-      if (!target) {
-        sendTo(client.id, { type: 'room_error', error: `World code "${msg.code}" not found.` });
+      const tokenToTry = (typeof msg.sessionToken === 'string' && msg.sessionToken) || client.sessionToken;
+      const check = lobby.canJoinRoom(target, tokenToTry);
+      if (!check.ok) {
+        console.warn(`[AUTH] Join denied for ${client.id}: ${check.error}`);
+        sendTo(client.id, { type: 'room_error', error: check.error });
         return;
       }
-      if (room) room.removePlayer(client.id);
+      if (room && room !== target) {
+        room.removePlayer(client.id);
+        room.broadcast(sendTo, { type: 'room_update', hostId: room.hostId, summary: room.getSummary(lobby.getPrimaryLanUrl()) });
+      }
+      if (check.reconnect) client.sessionToken = tokenToTry;
       client.roomCode = target.code;
-      target.addPlayer(client, msg.profile || {});
+      const { reconnected } = target.addOrReconnectPlayer(client, msg.profile || {});
+      lobby.registerToken(client.sessionToken, target.code);
+
       sendTo(client.id, {
         type: 'room_joined',
         code: target.code,
         playerId: client.id,
+        sessionToken: client.sessionToken,
         isHost: target.hostId === client.id,
         spawnMode: target.spawnMode,
         groupSpawn: target.groupSpawn,
         started: target.started,
+        reconnected,
         summary: target.getSummary(lobby.getPrimaryLanUrl())
       });
       target.broadcast(sendTo, {
         type: 'room_update',
+        hostId: target.hostId,
+        spawnMode: target.spawnMode,
+        groupSpawn: target.groupSpawn,
         summary: target.getSummary(lobby.getPrimaryLanUrl())
       });
+      if (target.started) {
+        const joinedPlayer = target.players.get(client.id);
+        sendTo(client.id, {
+          type: 'match_started',
+          code: target.code,
+          spawnMode: target.spawnMode,
+          groupSpawn: target.groupSpawn,
+          playerSpawn: target.getSpawnForPlayer(client.id),
+          profile: joinedPlayer ? { name: joinedPlayer.name, role: joinedPlayer.role, color: joinedPlayer.color } : undefined,
+          lateJoin: !reconnected,
+          reconnected
+        });
+        target.broadcast(sendTo, target.buildWorldState(false));
+      }
+      break;
+    }
+
+    case 'set_role':
+    case 'update_profile': {
+      if (!room) return;
+      const res = room.updatePlayerProfile(client.id, {
+        role: msg.role,
+        name: msg.name ?? msg.callsign,
+        ready: msg.ready
+      });
+      if (!res.ok) {
+        console.warn(`[AUTH] Rejected ${msg.type} from ${client.id} in ${room.code}: ${res.error}`);
+        sendTo(client.id, { type: 'room_error', error: res.error });
+        return;
+      }
+      room.broadcast(sendTo, {
+        type: 'room_update',
+        hostId: room.hostId,
+        spawnMode: room.spawnMode,
+        groupSpawn: room.groupSpawn,
+        summary: room.getSummary(lobby.getPrimaryLanUrl())
+      });
+      if (room.started) {
+        room.broadcast(sendTo, room.buildWorldState(false));
+      }
       break;
     }
 
     case 'set_spawn': {
       if (!room) return;
-      if (msg.spawnMode && room.hostId === client.id) room.spawnMode = msg.spawnMode;
-      if (msg.groupSpawn && room.hostId === client.id) room.groupSpawn = msg.groupSpawn;
+      const wantsModeChange = typeof msg.spawnMode === 'string' && msg.spawnMode !== room.spawnMode;
+      const wantsGroupChange = Boolean(msg.groupSpawn) && room.spawnMode === 'group';
+      if ((wantsModeChange || wantsGroupChange) && room.hostId !== client.id) {
+        console.warn(`[AUTH] Non-host ${client.id} denied set_spawn mode/group change in ${room.code}`);
+        sendTo(client.id, { type: 'room_error', error: 'Only the host can change group spawn settings.' });
+        return;
+      }
+      if (wantsModeChange && room.hostId === client.id) {
+        room.spawnMode = msg.spawnMode === 'individual' ? 'individual' : 'group';
+      }
+      if (msg.groupSpawn && room.hostId === client.id && Number.isFinite(msg.groupSpawn.X) && Number.isFinite(msg.groupSpawn.Y)) {
+        room.groupSpawn = { ...msg.groupSpawn };
+      }
       const p = room.players.get(client.id);
-      if (p && msg.spawn) p.spawn = msg.spawn;
+      if (p && msg.spawn && Number.isFinite(msg.spawn.X) && Number.isFinite(msg.spawn.Y)) {
+        if (room.spawnMode === 'individual' || room.hostId === client.id) {
+          p.spawn = { ...msg.spawn };
+        }
+      }
       if (room.spawnMode === 'group' && room.groupSpawn) {
         for (const member of room.players.values()) member.spawn = { ...room.groupSpawn };
       }
       room.broadcast(sendTo, {
         type: 'room_update',
+        hostId: room.hostId,
         spawnMode: room.spawnMode,
         groupSpawn: room.groupSpawn,
         summary: room.getSummary(lobby.getPrimaryLanUrl())
@@ -196,55 +274,49 @@ function handleWsMessage(client, raw) {
 
     case 'start_match': {
       if (!room) return;
-      room.started = true;
-      if (room.fireSystem.fires.size === 0) room.fireSystem.spawnRandomFire();
-      for (const p of room.players.values()) {
-        const sp = room.spawnMode === 'group' && room.groupSpawn ? room.groupSpawn : p.spawn;
-        p.X = sp.X;
-        p.Y = sp.Y;
-        p.entered = true;
+      if (room.hostId !== client.id) {
+        console.warn(`[AUTH] Non-host ${client.id} denied start_match in ${room.code}`);
+        sendTo(client.id, { type: 'room_error', error: 'Only the host can start the match.' });
+        return;
       }
-      room.broadcast(sendTo, {
-        type: 'match_started',
-        code: room.code,
-        spawnMode: room.spawnMode,
-        groupSpawn: room.groupSpawn
-      });
+      room.startNow();
+      for (const member of room.players.values()) {
+        if (!member.connected) continue;
+        sendTo(member.id, {
+          type: 'match_started',
+          code: room.code,
+          spawnMode: room.spawnMode,
+          groupSpawn: room.groupSpawn,
+          playerSpawn: room.getSpawnForPlayer(member.id),
+          profile: { name: member.name, role: member.role, color: member.color }
+        });
+      }
+      room.broadcast(sendTo, room.buildWorldState(false));
       break;
     }
 
     case 'player_state': {
       if (!room) return;
       const p = room.players.get(client.id);
-      if (!p) return;
-      p.X = msg.X;
-      p.Y = msg.Y;
-      p.y = msg.y;
-      p.yaw = msg.yaw;
-      p.pitch = msg.pitch;
-      p.anim = msg.anim || 'Idle';
-      p.firing = Boolean(msg.firing);
-      p.entered = true;
+      if (p) room.sanitizePose(p, msg);
       break;
     }
 
     case 'fire_shot': {
       if (!room) return;
       const p = room.players.get(client.id);
-      if (p) p.noise = Math.min(1.5, p.noise + 0.6);
-      if (msg.hitMonsterId) {
-        const res = room.monsterSystem.damageMonster(msg.hitMonsterId, msg.damage ?? 20, Boolean(msg.isFinale));
-        if (res) {
-          room.pushEvent('monster_hit', { ...res, byPlayer: client.id });
-        }
-      }
+      // Server-authoritative: ignores client hitMonsterId, damage, and isFinale!
+      if (p) room.handleFireShot(p, msg);
       break;
     }
 
     case 'spray_water': {
       if (!room) return;
-      const fRes = room.fireSystem.sprayWater(msg.X, msg.Y, msg.radius ?? 9.0, msg.power ?? 0.45);
-      const dulled = room.monsterSystem.sprayWater(msg.X, msg.Y, msg.radius ?? 9.0);
+      if (!Number.isFinite(msg.X) || !Number.isFinite(msg.Y)) return;
+      const radius = Math.max(2, Math.min(18, Number(msg.radius) || 9.0));
+      const power = Math.max(0.05, Math.min(1.0, Number(msg.power) || 0.45));
+      const fRes = room.fireSystem.sprayWater(msg.X, msg.Y, radius, power);
+      const dulled = room.monsterSystem.sprayWater(msg.X, msg.Y, radius);
       if (fRes.extinguished > 0) room.pushEvent('toast', { text: 'Fire extinguished!' });
       if (dulled > 0) room.pushEvent('toast', { text: 'Ember glow dulled for 5s — shoot now!' });
       break;
@@ -252,22 +324,25 @@ function handleWsMessage(client, raw) {
 
     case 'throw_flare': {
       if (!room) return;
-      const recoiled = room.monsterSystem.triggerFlare(msg.X, msg.Y, msg.radius ?? 26.0);
-      room.pushEvent('flare_fx', { X: msg.X, Y: msg.Y, y: msg.y || 12 });
+      if (!Number.isFinite(msg.X) || !Number.isFinite(msg.Y)) return;
+      const recoiled = room.monsterSystem.triggerFlare(msg.X, msg.Y, 26.0);
+      room.pushEvent('flare_fx', { X: msg.X, Y: msg.Y, y: Number(msg.y) || 12 });
       if (recoiled > 0) room.pushEvent('toast', { text: 'Flare drove the Ash King back for 20s!' });
       break;
     }
 
     case 'spawn_test_monsters': {
       if (!room) return;
+      if (!Number.isFinite(msg.X) || !Number.isFinite(msg.Y)) return;
       room.started = true;
-      room.monsterSystem.spawnTestTrio(msg.X, msg.Y, msg.yaw || 0);
+      room.monsterSystem.spawnTestTrio(msg.X, msg.Y, Number(msg.yaw) || 0);
       room.pushEvent('toast', { text: 'Spawned Skitter (0.9m), Ember (2.2m) & Ash King (9m) nearby!' });
       break;
     }
 
     case 'spawn_fire': {
       if (!room) return;
+      if (!Number.isFinite(msg.X) || !Number.isFinite(msg.Y)) return;
       room.started = true;
       room.fireSystem.spawnFire(msg.X, msg.Y, 0.55);
       room.pushEvent('toast', { text: 'Forest fire ignited nearby!' });
@@ -276,104 +351,153 @@ function handleWsMessage(client, raw) {
   }
 }
 
+/**
+ * Strict static file allowlist: ONLY /client/ and /shared/ are served.
+ * /server/, .env, package.json, and path traversal are strictly denied with 403.
+ */
+function resolveSafeStaticPath(urlPath) {
+  let clean;
+  try {
+    clean = decodeURIComponent(urlPath);
+  } catch {
+    return null;
+  }
+  if (clean.includes('\0') || clean.includes('..')) return null;
+
+  let baseDir = null;
+  let rel = null;
+  if (clean.startsWith('/client/')) {
+    baseDir = CLIENT_DIR;
+    rel = clean.slice('/client/'.length);
+  } else if (clean.startsWith('/shared/')) {
+    baseDir = SHARED_DIR;
+    rel = clean.slice('/shared/'.length);
+  } else {
+    return null;
+  }
+
+  const fullPath = path.resolve(baseDir, rel);
+  if (!fullPath.startsWith(baseDir + path.sep) && fullPath !== baseDir) return null;
+  return fullPath;
+}
+
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  const urlPath = (req.url || '/').split('?')[0];
 
   if (urlPath === '/api/lan-rooms') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(lobby.getLanListing()));
     return;
   }
-
   if (urlPath === '/') {
     res.writeHead(302, { Location: '/client/assets/map/viewer.html' });
     res.end();
     return;
   }
-
   if (urlPath === '/favicon.ico') {
     res.writeHead(204);
     res.end();
     return;
   }
 
-  const relPath = urlPath.replace(/^\/+/, '');
-  const fullPath = path.resolve(ROOT_DIR, relPath);
-  if (!fullPath.startsWith(ROOT_DIR)) {
-    res.writeHead(403);
+  const fullPath = resolveSafeStaticPath(urlPath);
+  if (!fullPath) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
   fs.stat(fullPath, (err, stat) => {
     if (err || !stat.isFile()) {
-      res.writeHead(404);
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
       return;
     }
     const ext = path.extname(fullPath).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-    fs.createReadStream(fullPath).pipe(res);
+    fs.createReadStream(fullPath).on('error', sErr => {
+      console.warn('[NET] Static stream error:', sErr.message);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }).pipe(res);
   });
 });
 
-server.on('upgrade', (req, socket) => {
-  const key = req.headers['sec-websocket-key'];
-  if (!key) {
-    socket.destroy();
-    return;
-  }
-  const accept = crypto
-    .createHash('sha1')
-    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-    .digest('base64');
+// Replaced fragile raw RFC 6455 parser with real `ws` WebSocketServer
+const wss = new WebSocketServer({
+  server,
+  maxPayload: MAX_PAYLOAD_BYTES,
+  perMessageDeflate: false
+});
 
-  socket.write([
-    'HTTP/1.1 101 Switching Protocols',
-    'Upgrade: websocket',
-    'Connection: Upgrade',
-    `Sec-WebSocket-Accept: ${accept}`,
-    '\r\n'
-  ].join('\r\n'));
-
+wss.on('connection', (ws, req) => {
   const id = `p_${nextClientId++}`;
+  const sessionToken = crypto.randomBytes(16).toString('hex');
   const ip = req.socket.remoteAddress || 'local';
-  const client = { id, socket, ip, roomCode: null, buffer: Buffer.alloc(0) };
+  const client = { id, ws, ip, sessionToken, roomCode: null, rateTokens: 60, lastRateMs: Date.now() };
   clients.set(id, client);
 
-  sendTo(id, { type: 'welcome', playerId: id, ...lobby.getLanListing() });
-
-  socket.on('data', chunk => {
-    client.buffer = Buffer.concat([client.buffer, chunk]);
-    for (const raw of decodeWsFrames(client)) {
-      handleWsMessage(client, raw);
-    }
+  sendTo(id, {
+    type: 'welcome',
+    playerId: id,
+    sessionToken,
+    ...lobby.getLanListing()
   });
 
-  const cleanup = () => {
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) {
+      console.warn(`[NET] Ignored unexpected binary frame from ${id}`);
+      return;
+    }
+    handleWsMessage(client, data.toString('utf8'));
+  });
+
+  ws.on('error', err => {
+    console.warn(`[NET] Socket error for ${id}:`, err.message);
+  });
+
+  ws.on('close', () => {
     if (client.roomCode) {
       const r = lobby.getRoom(client.roomCode);
       if (r) {
-        r.removePlayer(id);
-        r.broadcast(sendTo, { type: 'room_update', summary: r.getSummary(lobby.getPrimaryLanUrl()) });
+        r.disconnectPlayer(id);
+        r.broadcast(sendTo, {
+          type: 'room_update',
+          hostId: r.hostId,
+          spawnMode: r.spawnMode,
+          groupSpawn: r.groupSpawn,
+          summary: r.getSummary(lobby.getPrimaryLanUrl())
+        });
       }
-      lobby.removeEmptyRooms();
     }
     clients.delete(id);
-  };
-  socket.on('close', cleanup);
-  socket.on('error', cleanup);
+  });
 });
 
-setInterval(() => {
+// 15ms pump drives performance.now() fixed-timestep accumulator (FIXED_DT = 1/20s, cap 5 steps)
+const pumpTimer = setInterval(() => {
   for (const room of lobby.rooms.values()) {
-    const snap = room.step();
+    const snap = room.pump();
     if (snap) room.broadcast(sendTo, snap);
   }
-}, 50);
+}, 15);
 
-setInterval(() => lobby.broadcastLanPresence(), 2500);
+const gcTimer = setInterval(() => lobby.gcRooms(), 5000);
+const lanTimer = setInterval(() => lobby.broadcastLanPresence(), 2500);
+
+function shutdown() {
+  console.log('[NET] Shutting down Last Watch server...');
+  clearInterval(pumpTimer);
+  clearInterval(gcTimer);
+  clearInterval(lanTimer);
+  lobby.shutdown();
+  wss.close();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Last Watch server running at ${lobby.getPrimaryLanUrl()} (also http://localhost:${PORT})`);
+  console.log(`[NET] Last Watch server running at ${lobby.getPrimaryLanUrl()} (also http://localhost:${PORT}/client/assets/map/viewer.html)`);
 });

@@ -45,6 +45,8 @@ export function createValleyController(world, camera, options = {}) {
   const remotePlayers = options.remotePlayers || null;
   const carbine = options.carbine || null;
   const carbineAnim = options.carbineAnim || null;
+  const viewmodel = options.viewmodel || null;
+  const getLocalHp = options.getLocalHp || (() => 100);
   const onToast = options.onToast || (() => {});
   const onOpenJournal = options.onOpenJournal || (() => onToast("Warden's Journal (Day 14): \"Keep the porch lantern lit after dusk.\""));
   const onOpenMap = options.onOpenMap || (() => onToast('Sector 4 Map: South Reach Relay active, Azimuth 284° W.'));
@@ -53,8 +55,10 @@ export function createValleyController(world, camera, options = {}) {
   let flaresLeft = 2;
   let justFired = false;
   let netSyncAcc = 0;
+  let physAcc = 0;
+  const PHYS_STEP = 1 / 60;
 
-  if (carbine && carbine.root) {
+  if (carbine && carbine.root && !viewmodel) {
     carbine.root.position.set(0.24, -0.21, -0.38);
     carbine.root.rotation.set(0, Math.PI / 2, 0);
     carbine.root.scale.setScalar(0.82);
@@ -404,21 +408,17 @@ export function createValleyController(world, camera, options = {}) {
     if (!fired) return false;
     justFired = true;
 
-    let hitMonsterId = null;
-    if (monsterManager) {
-      _ndc.set(ndcX, ndcY);
-      _raycaster.setFromCamera(_ndc, camera);
-      _raycaster.far = 60;
-      const hits = _raycaster.intersectObjects(monsterManager.root.children, true);
-      for (const h of hits) {
-        if (h.object.userData && h.object.userData.monsterId) {
-          hitMonsterId = h.object.userData.monsterId;
-          break;
-        }
-      }
-      _raycaster.far = Infinity;
+    // Server-authoritative combat: send aim origin & direction ONLY (never hitMonsterId / damage / isFinale!)
+    _ndc.set(ndcX, ndcY);
+    _raycaster.setFromCamera(_ndc, camera);
+    const { X, Y } = worldToMap(_raycaster.ray.origin.x, _raycaster.ray.origin.z);
+    if (connection) {
+      connection.fireShot({
+        origin: { X, Y, y: _raycaster.ray.origin.y },
+        dir: { x: _raycaster.ray.direction.x, y: _raycaster.ray.direction.y, z: _raycaster.ray.direction.z },
+        weaponClass: 'standard'
+      });
     }
-    if (connection) connection.fireShot({ hitMonsterId, damage: 20 });
     return true;
   }
 
@@ -429,6 +429,7 @@ export function createValleyController(world, camera, options = {}) {
 
   function sprayWater() {
     if (!entered) return;
+    if (viewmodel) viewmodel.triggerDip(0.55);
     camera.getWorldDirection(_flyDir);
     const origin = camera.position.clone().addScaledVector(_flyDir, 1.2);
     origin.y -= 0.2;
@@ -445,6 +446,7 @@ export function createValleyController(world, camera, options = {}) {
       return;
     }
     flaresLeft--;
+    if (viewmodel) viewmodel.triggerDip(0.55);
     camera.getWorldDirection(_flyDir);
     const targetWorld = camera.position.clone().addScaledVector(_flyDir, 10.0);
     const { X, Y } = worldToMap(targetWorld.x, targetWorld.z);
@@ -527,6 +529,24 @@ export function createValleyController(world, camera, options = {}) {
         }
       }
     }
+    // Soft physical body separation between nearby Wardens (~0.85m)
+    if (remotePlayers?.remotes) {
+      const minBodyDist = 0.85;
+      for (const ent of remotePlayers.remotes.values()) {
+        if (!ent?.ranger?.root || ent.hp <= 0) continue;
+        const rp = ent.ranger.root.position;
+        if (Math.abs(footY - rp.y) > 1.8) continue;
+        const dx = outX - rp.x;
+        const dz = outZ - rp.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.001 && dist < minBodyDist) {
+          outX = rp.x + (dx / dist) * minBodyDist;
+          outZ = rp.z + (dz / dist) * minBodyDist;
+        } else if (dist <= 0.001) {
+          outX += minBodyDist;
+        }
+      }
+    }
     return { x: outX, z: outZ };
   }
 
@@ -539,11 +559,15 @@ export function createValleyController(world, camera, options = {}) {
 
   function update(dt, elapsed, isModalOpen = false, fpsHint = 60, multiplayerCameras = null) {
     if (!entered) {
-      camera.position.copy(player.pos);
-      camera.position.y += Math.sin(elapsed * 0.5) * 0.14;
+      // Elevate lobby overview camera well above nearby pine crowns so no branches clip into the title screen
+      const sweep = Math.sin(elapsed * 0.14) * 18;
+      const lx = player.pos.x + sweep;
+      const lz = player.pos.z + 22;
+      const clearY = Math.max(player.pos.y + 26, getTerrainHeightWorld(lx, lz) + 28);
+      camera.position.set(lx, clearY + Math.sin(elapsed * 0.45) * 0.6, lz);
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = player.yaw + Math.sin(elapsed * 0.18) * 0.08;
-      camera.rotation.x = player.pitch;
+      camera.rotation.y = player.yaw + Math.sin(elapsed * 0.14) * 0.12;
+      camera.rotation.x = -0.22;
     } else if (!isModalOpen) {
       _fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       _rgt.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -579,24 +603,24 @@ export function createValleyController(world, camera, options = {}) {
         player.pos.x = Math.max(-MAP_W * 0.48, Math.min(MAP_W * 0.48, resolved.x));
         player.pos.z = Math.max(-MAP_H * 0.48, Math.min(MAP_H * 0.48, resolved.z));
 
-        if (inWater && (player.pos.y - player.eyeHeight) < WATER_LEVEL - 0.35) {
-          // Real underwater sinking & swimming physics
-          if (keys.Space) {
-            player.vel.y = 4.4;
-          } else if (keys.KeyC) {
-            player.vel.y = -4.2;
-          } else {
-            player.vel.y = Math.max(-2.2, player.vel.y - 5.2 * dt);
-          }
-          player.onGround = false;
-        } else {
-          if (keys.Space && player.onGround) {
-            player.vel.y = 8.4;
+        // Fixed-step vertical gravity/swimming integration (identical jump height across 30/60/144 Hz)
+        physAcc += Math.min(dt, 0.05);
+        while (physAcc >= PHYS_STEP) {
+          physAcc -= PHYS_STEP;
+          if (inWater && (player.pos.y - player.eyeHeight) < WATER_LEVEL - 0.35) {
+            if (keys.Space) player.vel.y = 4.4;
+            else if (keys.KeyC) player.vel.y = -4.2;
+            else player.vel.y = Math.max(-2.2, player.vel.y - 5.2 * PHYS_STEP);
             player.onGround = false;
+          } else {
+            if (keys.Space && player.onGround) {
+              player.vel.y = 8.4;
+              player.onGround = false;
+            }
+            player.vel.y -= 22.0 * PHYS_STEP;
           }
-          player.vel.y -= 22.0 * dt;
+          player.pos.y += player.vel.y * PHYS_STEP;
         }
-        player.pos.y += player.vel.y * dt;
 
         const walkY = getWalkableY(player.pos.x, player.pos.z, player.pos.y - player.eyeHeight);
         const minEyeY = walkY + player.eyeHeight;
@@ -642,7 +666,24 @@ export function createValleyController(world, camera, options = {}) {
     skySystem.update(elapsed, camera.position);
     grass.update(camera.position, player.pos.y - player.eyeHeight);
 
-    if (carbine && carbine.root) {
+    if (viewmodel) {
+      const moving = entered && !isModalOpen && (keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD);
+      const sprinting = Boolean(keys.ShiftLeft || keys.ShiftRight);
+      viewmodel.setVisible(entered && !isModalOpen);
+      viewmodel.syncLighting(
+        skySystem.dirLight?.color?.getHex?.(),
+        skySystem.dirLight?.intensity,
+        skySystem.hemiLight?.color?.getHex?.(),
+        skySystem.hemiLight?.intensity
+      );
+      viewmodel.update(dt, elapsed, {
+        yaw: player.yaw,
+        pitch: player.pitch,
+        moving,
+        sprinting,
+        downed: getLocalHp() <= 0
+      });
+    } else if (carbine && carbine.root) {
       carbine.root.visible = entered && !isModalOpen;
       if (carbineAnim && carbine.root.visible) {
         const off = carbineAnim.update(dt);
@@ -666,11 +707,11 @@ export function createValleyController(world, camera, options = {}) {
           const moving = keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD;
           const sprint = keys.ShiftLeft || keys.ShiftRight;
           connection.sendPlayerState({
-            X,
-            Y,
-            y: player.pos.y - player.eyeHeight,
-            yaw: player.yaw,
-            pitch: player.pitch,
+            X: Math.round(X * 100) / 100,
+            Y: Math.round(Y * 100) / 100,
+            y: Math.round((player.pos.y - player.eyeHeight) * 100) / 100,
+            yaw: Math.round(player.yaw * 100) / 100,
+            pitch: Math.round(player.pitch * 100) / 100,
             anim: moving ? (sprint ? 'Run' : 'Walk') : 'Idle',
             firing: justFired
           });
@@ -681,7 +722,7 @@ export function createValleyController(world, camera, options = {}) {
 
     if (monsterManager) monsterManager.update(dt);
     if (effectsSystem) effectsSystem.update(dt, elapsed);
-    if (remotePlayers) remotePlayers.update(dt);
+    if (remotePlayers) remotePlayers.update(dt, camera.position);
     let interactLabel = '';
     const activeHit = entered && !isModalOpen
       ? (raycastInteractable(0, 0) || findNearbyInteractable())

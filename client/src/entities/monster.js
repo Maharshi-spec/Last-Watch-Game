@@ -99,8 +99,16 @@ export function createMonsterManager(scene, terrain) {
     }
   }
 
+  function resetSmoothing() {
+    for (const ent of active.values()) {
+      ent.wrapper.position.copy(ent.targetPos);
+      ent.wrapper.rotation.y = ent.targetYaw;
+    }
+  }
+
   function update(dt) {
-    const k = Math.min(1, dt * 10);
+    // Frame-rate-independent exponential smoothing
+    const k = 1 - Math.exp(-10 * Math.min(dt, 0.1));
     for (const ent of active.values()) {
       ent.wrapper.position.lerp(ent.targetPos, k);
       let dy = ent.targetYaw - ent.wrapper.rotation.y;
@@ -115,6 +123,7 @@ export function createMonsterManager(scene, terrain) {
     root,
     active,
     syncSnapshot,
+    resetSmoothing,
     update
   };
 }
